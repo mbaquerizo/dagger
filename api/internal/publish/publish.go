@@ -22,21 +22,7 @@ func Publish(ctx context.Context, pool poolIface, req PublishRequest, workspaceI
 
 	defer tx.Rollback(ctx)
 
-	var slug string
-
-	err = tx.QueryRow(ctx, `
-		SELECT slug FROM projects
-		WHERE id = $1
-		AND workspace_id = $2
-	`, req.ProjectID, workspaceID).Scan(&slug)
-
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, fmt.Errorf("project %d not found", req.ProjectID)
-		}
-
-		return nil, fmt.Errorf("retrieving project: %w", err)
-	}
+	var displayPrefix string
 
 	var displayNumber int
 
@@ -45,14 +31,18 @@ func Publish(ctx context.Context, pool poolIface, req PublishRequest, workspaceI
 		SET next_display_number = next_display_number + 1
 		WHERE id = $1
 		AND workspace_id = $2
-		RETURNING next_display_number - 1
-	`, req.ProjectID, workspaceID).Scan(&displayNumber)
+		RETURNING display_prefix, next_display_number - 1
+	`, req.ProjectID, workspaceID).Scan(&displayPrefix, &displayNumber)
 
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("project %d not found", req.ProjectID)
+		}
+
 		return nil, fmt.Errorf("allocating display id: %w", err)
 	}
 
-	displayID := fmt.Sprintf("%s-%d", slug, displayNumber)
+	displayID := fmt.Sprintf("%s-%d", displayPrefix, displayNumber)
 
 	var entityType string
 

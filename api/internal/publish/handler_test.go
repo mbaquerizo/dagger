@@ -21,12 +21,9 @@ func TestHandler_PublishDoc(t *testing.T) {
 	t.Cleanup(func() { mockPool.Close() })
 
 	mockPool.ExpectBegin()
-	mockPool.ExpectQuery(`SELECT slug FROM projects`).
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"slug"}).AddRow("DGR"))
 	mockPool.ExpectQuery(`UPDATE projects`).
 		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"next_display_number"}).AddRow(47))
+		WillReturnRows(pgxmock.NewRows([]string{"display_prefix", "next_display_number"}).AddRow("DGR", 47))
 	mockPool.ExpectQuery(`INSERT INTO docs`).
 		WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(84))
@@ -124,12 +121,9 @@ func TestHandler_WithProjectIDContext(t *testing.T) {
 	t.Cleanup(func() { mockPool.Close() })
 
 	mockPool.ExpectBegin()
-	mockPool.ExpectQuery(`SELECT slug FROM projects`).
-		WithArgs(2, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"slug"}).AddRow("DGR"))
 	mockPool.ExpectQuery(`UPDATE projects`).
 		WithArgs(2, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"next_display_number"}).AddRow(47))
+		WillReturnRows(pgxmock.NewRows([]string{"display_prefix", "next_display_number"}).AddRow("DGR", 47))
 	mockPool.ExpectQuery(`INSERT INTO docs`).
 		WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), 2, pgxmock.AnyArg()).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(84))
