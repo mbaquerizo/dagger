@@ -362,9 +362,7 @@ func TestServer_ToolsCallPublish(t *testing.T) {
 
 	mock.ExpectBegin()
 	mock.ExpectQuery(".*").WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg()).
-		WillReturnRows(pgxmock.NewRows([]string{"slug"}).AddRow("DGR"))
-	mock.ExpectQuery(".*").WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg()).
-		WillReturnRows(pgxmock.NewRows([]string{""}).AddRow(42))
+		WillReturnRows(pgxmock.NewRows([]string{"display_prefix", "next_display_number"}).AddRow("DGR", 42))
 	mock.ExpectQuery(".*").WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(99))
 	mock.ExpectCommit()

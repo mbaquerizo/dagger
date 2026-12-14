@@ -2,11 +2,20 @@ package publish
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pashagolub/pgxmock/v5"
 )
+
+// expectProjectAllocation stubs the single statement Publish uses to reserve
+// the next display number and read the project's display prefix.
+func expectProjectAllocation(mockPool pgxmock.PgxPoolIface, projectID, workspaceID int, prefix string, number int) {
+	mockPool.ExpectQuery(`UPDATE projects`).
+		WithArgs(projectID, workspaceID).
+		WillReturnRows(pgxmock.NewRows([]string{"display_prefix", "next_display_number"}).AddRow(prefix, number))
+}
 
 func TestPublish_Doc(t *testing.T) {
 	mockPool, err := pgxmock.NewPool()
@@ -18,12 +27,7 @@ func TestPublish_Doc(t *testing.T) {
 	t.Cleanup(func() { mockPool.Close() })
 
 	mockPool.ExpectBegin()
-	mockPool.ExpectQuery(`SELECT slug FROM projects`).
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"slug"}).AddRow("DGR"))
-	mockPool.ExpectQuery(`UPDATE projects`).
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"next_display_number"}).AddRow(47))
+	expectProjectAllocation(mockPool, 1, 1, "DGR", 47)
 	mockPool.ExpectQuery(`INSERT INTO docs`).
 		WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(84))
@@ -67,12 +71,7 @@ func TestPublish_Issue(t *testing.T) {
 	issueType := "story"
 
 	mockPool.ExpectBegin()
-	mockPool.ExpectQuery(`SELECT slug FROM projects`).
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"slug"}).AddRow("DGR"))
-	mockPool.ExpectQuery(`UPDATE projects`).
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"next_display_number"}).AddRow(47))
+	expectProjectAllocation(mockPool, 1, 1, "DGR", 47)
 	mockPool.ExpectQuery(`SELECT id FROM issue_types`).
 		WithArgs(issueType).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(2))
@@ -122,12 +121,7 @@ func TestPublish_DocWithParent(t *testing.T) {
 	parentID := 5
 
 	mockPool.ExpectBegin()
-	mockPool.ExpectQuery(`SELECT slug FROM projects`).
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"slug"}).AddRow("DGR"))
-	mockPool.ExpectQuery(`UPDATE projects`).
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"next_display_number"}).AddRow(47))
+	expectProjectAllocation(mockPool, 1, 1, "DGR", 47)
 	mockPool.ExpectQuery(`SELECT EXISTS.*FROM docs`).
 		WithArgs(&parentID, 1).
 		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(true))
@@ -173,12 +167,7 @@ func TestPublish_InvalidIssueType(t *testing.T) {
 	t.Cleanup(func() { mockPool.Close() })
 
 	mockPool.ExpectBegin()
-	mockPool.ExpectQuery(`SELECT slug FROM projects`).
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"slug"}).AddRow("DGR"))
-	mockPool.ExpectQuery(`UPDATE projects`).
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"next_display_number"}).AddRow(47))
+	expectProjectAllocation(mockPool, 1, 1, "DGR", 47)
 	mockPool.ExpectQuery(`SELECT id FROM issue_types`).
 		WithArgs("moogle").
 		WillReturnError(pgx.ErrNoRows)
@@ -214,12 +203,7 @@ func TestPublish_MissingParent(t *testing.T) {
 	parentID := 5
 
 	mockPool.ExpectBegin()
-	mockPool.ExpectQuery(`SELECT slug FROM projects`).
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"slug"}).AddRow("DGR"))
-	mockPool.ExpectQuery(`UPDATE projects`).
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"next_display_number"}).AddRow(47))
+	expectProjectAllocation(mockPool, 1, 1, "DGR", 47)
 	mockPool.ExpectQuery(`SELECT EXISTS.*FROM docs`).
 		WithArgs(&parentID, 1).
 		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(false))
@@ -251,12 +235,7 @@ func TestPublish_IssueWithRelationships(t *testing.T) {
 	issueType := "story"
 
 	mockPool.ExpectBegin()
-	mockPool.ExpectQuery("SELECT slug FROM projects").
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"slug"}).AddRow("DGR"))
-	mockPool.ExpectQuery("UPDATE projects").
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"next_display_number"}).AddRow(47))
+	expectProjectAllocation(mockPool, 1, 1, "DGR", 47)
 	mockPool.ExpectQuery("SELECT id FROM issue_types").
 		WithArgs(issueType).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(2))
@@ -311,12 +290,7 @@ func TestPublish_IssueWithMissingRelationshipTarget(t *testing.T) {
 	issueType := "story"
 
 	mockPool.ExpectBegin()
-	mockPool.ExpectQuery("SELECT slug FROM projects").
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"slug"}).AddRow("DGR"))
-	mockPool.ExpectQuery("UPDATE projects").
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"next_display_number"}).AddRow(47))
+	expectProjectAllocation(mockPool, 1, 1, "DGR", 47)
 	mockPool.ExpectQuery("SELECT id FROM issue_types").
 		WithArgs(issueType).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(2))
@@ -357,12 +331,7 @@ func TestPublish_DocWithRelationships(t *testing.T) {
 	t.Cleanup(func() { mockPool.Close() })
 
 	mockPool.ExpectBegin()
-	mockPool.ExpectQuery("SELECT slug FROM projects").
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"slug"}).AddRow("DGR"))
-	mockPool.ExpectQuery("UPDATE projects").
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"next_display_number"}).AddRow(47))
+	expectProjectAllocation(mockPool, 1, 1, "DGR", 47)
 	mockPool.ExpectQuery(`INSERT INTO docs`).
 		WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(84))
@@ -411,12 +380,7 @@ func TestPublish_DocWithMissingRelationshipTarget(t *testing.T) {
 	t.Cleanup(func() { mockPool.Close() })
 
 	mockPool.ExpectBegin()
-	mockPool.ExpectQuery("SELECT slug FROM projects").
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"slug"}).AddRow("DGR"))
-	mockPool.ExpectQuery("UPDATE projects").
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"next_display_number"}).AddRow(47))
+	expectProjectAllocation(mockPool, 1, 1, "DGR", 47)
 	mockPool.ExpectQuery("INSERT INTO docs").
 		WithArgs(pgxmock.AnyArg(), 2, pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(84))
@@ -455,12 +419,7 @@ func TestPublish_IssueWithIssueRelations(t *testing.T) {
 	issueType := "story"
 
 	mockPool.ExpectBegin()
-	mockPool.ExpectQuery("SELECT slug FROM projects").
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"slug"}).AddRow("DGR"))
-	mockPool.ExpectQuery("UPDATE projects").
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"next_display_number"}).AddRow(47))
+	expectProjectAllocation(mockPool, 1, 1, "DGR", 47)
 	mockPool.ExpectQuery("SELECT id FROM issue_types").
 		WithArgs(issueType).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(2))
@@ -515,12 +474,7 @@ func TestPublish_IssueWithSelfInverseRelation(t *testing.T) {
 	issueType := "story"
 
 	mockPool.ExpectBegin()
-	mockPool.ExpectQuery("SELECT slug FROM projects").
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"slug"}).AddRow("DGR"))
-	mockPool.ExpectQuery("UPDATE projects").
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"next_display_number"}).AddRow(47))
+	expectProjectAllocation(mockPool, 1, 1, "DGR", 47)
 	mockPool.ExpectQuery("SELECT id FROM issue_types").
 		WithArgs(issueType).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(2))
@@ -575,12 +529,7 @@ func TestPublish_IssueWithMissingIssueRelationTarget(t *testing.T) {
 	issueType := "story"
 
 	mockPool.ExpectBegin()
-	mockPool.ExpectQuery("SELECT slug FROM projects").
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"slug"}).AddRow("DGR"))
-	mockPool.ExpectQuery("UPDATE projects").
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"next_display_number"}).AddRow(47))
+	expectProjectAllocation(mockPool, 1, 1, "DGR", 47)
 	mockPool.ExpectQuery("SELECT id FROM issue_types").
 		WithArgs(issueType).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(2))
@@ -623,12 +572,7 @@ func TestPublish_IssueWithBothRelationTypes(t *testing.T) {
 	issueType := "story"
 
 	mockPool.ExpectBegin()
-	mockPool.ExpectQuery("SELECT slug FROM projects").
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"slug"}).AddRow("DGR"))
-	mockPool.ExpectQuery("UPDATE projects").
-		WithArgs(1, 1).
-		WillReturnRows(pgxmock.NewRows([]string{"next_display_number"}).AddRow(47))
+	expectProjectAllocation(mockPool, 1, 1, "DGR", 47)
 	mockPool.ExpectQuery("SELECT id FROM issue_types").
 		WithArgs(issueType).
 		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(2))
@@ -677,5 +621,75 @@ func TestPublish_IssueWithBothRelationTypes(t *testing.T) {
 
 	if resp.DisplayID != "DGR-47" {
 		t.Errorf("expected DisplayID DGR-47, but got %s", resp.DisplayID)
+	}
+}
+
+func TestPublish_UsesDisplayPrefix(t *testing.T) {
+	mockPool, err := pgxmock.NewPool()
+
+	if err != nil {
+		t.Errorf("failed to create mock pool: %v", err)
+	}
+
+	t.Cleanup(func() { mockPool.Close() })
+
+	mockPool.ExpectBegin()
+	expectProjectAllocation(mockPool, 1, 1, "MFP7K2", 47)
+	mockPool.ExpectQuery(`INSERT INTO docs`).
+		WithArgs(pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg(), pgxmock.AnyArg()).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(84))
+	mockPool.ExpectCommit()
+
+	req := PublishRequest{
+		Type:      "adr",
+		Title:     "Test Title",
+		Body:      "Test Body",
+		ProjectID: 1,
+	}
+
+	resp, err := Publish(context.Background(), mockPool, req, 1, "localhost:8080", nil)
+
+	if err != nil {
+		t.Fatalf("Publish returned an error: %v", err)
+	}
+
+	if resp.DisplayID != "MFP7K2-47" {
+		t.Errorf("expected display ID MFP7K2-47, but got %s", resp.DisplayID)
+	}
+
+	if resp.URL != "localhost:8080/docs/MFP7K2-47" {
+		t.Errorf("expected URL built from the prefix, but got %s", resp.URL)
+	}
+}
+
+func TestPublish_ProjectNotFound(t *testing.T) {
+	mockPool, err := pgxmock.NewPool()
+
+	if err != nil {
+		t.Errorf("failed to create mock pool: %v", err)
+	}
+
+	t.Cleanup(func() { mockPool.Close() })
+
+	mockPool.ExpectBegin()
+	mockPool.ExpectQuery(`UPDATE projects`).
+		WithArgs(999, 1).
+		WillReturnError(pgx.ErrNoRows)
+
+	req := PublishRequest{
+		Type:      "adr",
+		Title:     "Test Title",
+		Body:      "Test Body",
+		ProjectID: 999,
+	}
+
+	_, err = Publish(context.Background(), mockPool, req, 1, "localhost:8080", nil)
+
+	if err == nil {
+		t.Fatal("expected an error for a missing project, but got none")
+	}
+
+	if !strings.Contains(err.Error(), "project 999 not found") {
+		t.Errorf("expected not-found error, but got %v", err)
 	}
 }
