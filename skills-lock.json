@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "start-core": {
+      "commit": "55735fceb7932fb8c5687ac109e701ec965d8630",
+      "computedHash": "07a97186cd2e03dfea5a10b64d284b18fc4322c3b6b61174d4a5cb95cb3a13d6",
+      "skillPath": "packages/start-client-core/skills/start-core/SKILL.md",
+      "source": "TanStack/router",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
