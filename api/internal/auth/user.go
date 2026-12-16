@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/mbaquerizo/dagger/internal/httpx"
 )
 
 const (
@@ -55,9 +56,12 @@ func NewRequireUser(q rowQuerier) func(http.Handler) http.Handler {
 					return
 				}
 
+				httpx.SetLogError(ctx, err)
 				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 				return
 			}
+
+			httpx.SetLogUserID(ctx, userID)
 
 			workspaceID, handled := resolveWorkspace(ctx, q, w, r, userID)
 
@@ -99,6 +103,7 @@ func resolveWorkspace(ctx context.Context, q rowQuerier, w http.ResponseWriter, 
 				return 0, true
 			}
 
+			httpx.SetLogError(ctx, err)
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return 0, true
 		}
@@ -118,6 +123,7 @@ func resolveWorkspace(ctx context.Context, q rowQuerier, w http.ResponseWriter, 
 			return 0, true
 		}
 
+		httpx.SetLogError(ctx, err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return 0, true
 	}
