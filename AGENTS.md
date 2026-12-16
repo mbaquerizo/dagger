@@ -52,10 +52,18 @@ npm run build          # static output in dist/
 
 ## API notes
 
-- `DB_URL` and `BASE_URL` are required; the process exits without them. Use the
-  Supabase pooled URL (`:6543`) for dev/Railway.
-- Everything except `/healthz` requires `Authorization: Bearer dgr_...`; the
-  middleware in `internal/auth/middleware.go` rejects before handlers run.
+- `DB_URL`, `BASE_URL` and `SUPABASE_URL` are required; the process exits
+  without them. Use the Supabase pooled URL (`:6543`) for dev/Railway.
+  `SUPABASE_URL` is the Supabase project URL and drives JWKS verification.
+- Two auth stacks. Agent routes (`/api/v1/publish`, `/api/v1/agent/*`, the
+  workspace-scoped issue/doc routes) require `Authorization: Bearer dgr_...`
+  via `internal/auth/middleware.go`. Human routes require a Supabase ES256 JWT
+  verified by `internal/auth/jwt.go` (JWKS, no DB access): `/api/v1/me`,
+  `/api/v1/session` and `/api/v1/projects/{projectSlug}/issues`. `/healthz` is
+  outside both groups.
+- `NewRequireUser` (read-only) injects `user_id` + `workspace_id`, honouring an
+  optional `X-Workspace-ID` header; `NewRequireProject` adds `project_id` by
+  resolving `{projectSlug}` inside that workspace.
 - Migrations live in `db/migrations`, run in filename order, and are recorded in
   `schema_migrations`. Never edit an applied migration; add a new numbered file.
 - Reference data (relations, issue types) is seeded via migrations and mirrored
