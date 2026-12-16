@@ -38,6 +38,10 @@ func RequestIDFromContext(ctx context.Context) (string, bool) {
 // reusing an incoming X-Request-ID when it is safe to do so. The ID is exposed
 // on the response header and via RequestIDFromContext. Mount it first, so
 // unauthenticated paths such as /healthz are covered too.
+//
+// chi's middleware.RequestID is deliberately not used: it emits a different ID
+// format, ignores the incoming header and sets no response header, so stacking
+// both would produce two unrelated IDs per request.
 func RequestID() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -54,8 +58,8 @@ func RequestID() func(http.Handler) http.Handler {
 	}
 }
 
-// incomingRequestID returns the trimmed X-Request-ID when it is printable ASCII
-// of a bounded length, and "" otherwise so a fresh ID is generated.
+// incomingRequestID returns the trimmed X-Request-ID when it is visible ASCII
+// (0x21-0x7e) of a bounded length, and "" otherwise so a fresh ID is generated.
 func incomingRequestID(r *http.Request) string {
 	id := strings.TrimSpace(r.Header.Get(HeaderRequestID))
 
