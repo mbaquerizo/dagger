@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"os"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/joho/godotenv"
 	"github.com/mbaquerizo/dagger/internal/auth"
 	"github.com/mbaquerizo/dagger/internal/db"
@@ -13,7 +16,15 @@ import (
 	"github.com/mbaquerizo/dagger/internal/issues"
 	"github.com/mbaquerizo/dagger/internal/mcp"
 	"github.com/mbaquerizo/dagger/internal/publish"
+	"github.com/mbaquerizo/dagger/internal/session"
 )
+
+type routerPool interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
 
 func main() {
 	godotenv.Load()
@@ -30,6 +41,12 @@ func main() {
 		log.Fatalf("BASE_URL environment variable is required")
 	}
 
+	supabaseURL := os.Getenv("SUPABASE_URL")
+
+	if supabaseURL == "" {
+		log.Fatal("SUPABASE_URL environment variable is required")
+	}
+
 	pool, err := db.Connect(databaseURL)
 
 	if err != nil {
@@ -38,34 +55,64 @@ func main() {
 
 	defer pool.Close()
 
-	r := chi.NewRouter()
+	r := newRouter(pool, baseURL, supabaseURL)
 
-	r.Use(auth.NewMiddleware(pool))
+	log.Println("server starting on :8080")
+
+	http.ListenAndServe(":8080", r)
+}
+
+func newRouter(pool routerPool, baseURL, supabaseURL string) http.Handler {
+	r := chi.NewRouter()
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("OK"))
 	})
 
-	r.Post("/api/v1/publish", publish.NewHandler(pool, baseURL))
+	// Agent routes: dgr_* API keys. Workspace-scoped, or project-scoped when
+	// the key is project-scoped. No user in context.
+	r.Group(func(r chi.Router) {
+		r.Use(auth.NewMiddleware(pool))
 
-	r.Get("/api/v1/agent/issues/{displayId}", issues.NewGetIssueHandler(pool))
+		r.Post("/api/v1/publish", publish.NewHandler(pool, baseURL))
 
-	r.Get("/api/v1/agent/docs/{displayId}", docs.NewGetDocHandler(pool))
+		r.Get("/api/v1/agent/issues/{displayId}", issues.NewGetIssueHandler(pool))
 
-	r.Patch("/api/v1/docs/{displayId}", docs.NewUpdateDocHandler(pool))
+		r.Get("/api/v1/agent/docs/{displayId}", docs.NewGetDocHandler(pool))
 
-	r.Post("/api/v1/agent/mcp", mcp.NewMCPHandler(pool, baseURL))
+		r.Patch("/api/v1/docs/{displayId}", docs.NewUpdateDocHandler(pool))
 
-	r.Get("/api/v1/issues", issues.NewListIssuesHandler(pool))
+		r.Post("/api/v1/agent/mcp", mcp.NewMCPHandler(pool, baseURL))
 
-	r.Patch("/api/v1/issues/{displayId}/status", issues.NewUpdateIssueStatusHandler(pool))
+		r.Get("/api/v1/issues", issues.NewListIssuesHandler(pool))
 
-	r.Patch("/api/v1/issues/{displayId}", issues.NewUpdateIssueHandler(pool))
+		r.Patch("/api/v1/issues/{displayId}/status", issues.NewUpdateIssueStatusHandler(pool))
 
-	r.Post("/api/v1/issues/relations", issues.NewAddIssueRelationHandler(pool))
+		r.Patch("/api/v1/issues/{displayId}", issues.NewUpdateIssueHandler(pool))
 
-	log.Println("server starting on :8080")
+		r.Post("/api/v1/issues/relations", issues.NewAddIssueRelationHandler(pool))
+	})
 
-	http.ListenAndServe(":8080", r)
+	jwtMiddleware := auth.NewJWTMiddleware(supabaseURL)
+
+	// Human workspace routes: Supabase JWT, workspace in context, no project.
+	r.Group(func(r chi.Router) {
+		r.Use(jwtMiddleware)
+		r.Use(auth.NewRequireUser(pool))
+
+		r.Get("/api/v1/me", session.NewMeHandler(pool))
+
+		r.Post("/api/v1/session", session.NewSessionHandler(pool))
+	})
+
+	// Human project routes: Supabase JWT, workspace + project in context.
+	r.Group(func(r chi.Router) {
+		r.Use(jwtMiddleware)
+		r.Use(auth.NewRequireProject(pool))
+
+		r.Get("/api/v1/projects/{projectSlug}/issues", issues.NewListIssuesHandler(pool))
+	})
+
+	return r
 }

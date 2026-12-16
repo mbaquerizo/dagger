@@ -1,0 +1,239 @@
+package main
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/pashagolub/pgxmock/v5"
+)
+
+const testSupabaseID = "11111111-1111-1111-1111-111111111111"
+
+type testJWKS struct {
+	server *httptest.Server
+	key    *ecdsa.PrivateKey
+	kid    string
+}
+
+func newTestJWKS(t *testing.T) *testJWKS {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+
+	if err != nil {
+		t.Fatalf("generating key: %v", err)
+	}
+
+	coord := func(n *big.Int) string {
+		buf := make([]byte, 32)
+		n.FillBytes(buf)
+		return base64.RawURLEncoding.EncodeToString(buf)
+	}
+
+	body, _ := json.Marshal(map[string]any{
+		"keys": []map[string]any{{
+			"kty": "EC",
+			"crv": "P-256",
+			"kid": "test-key",
+			"x":   coord(key.X),
+			"y":   coord(key.Y),
+		}},
+	})
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/auth/v1/.well-known/jwks.json" {
+			http.NotFound(w, r)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(body)
+	}))
+
+	t.Cleanup(server.Close)
+
+	return &testJWKS{server: server, key: key, kid: "test-key"}
+}
+
+func (j *testJWKS) token(t *testing.T) string {
+	t.Helper()
+
+	now := time.Now()
+	claims := jwt.MapClaims{
+		"sub":   testSupabaseID,
+		"email": "alice@example.com",
+		"aud":   "authenticated",
+		"iss":   j.server.URL + "/auth/v1",
+		"iat":   now.Unix(),
+		"exp":   now.Add(time.Hour).Unix(),
+		"user_metadata": map[string]any{
+			"full_name": "Alice Example",
+		},
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodES256, claims)
+	token.Header["kid"] = j.kid
+
+	signed, err := token.SignedString(j.key)
+
+	if err != nil {
+		t.Fatalf("signing token: %v", err)
+	}
+
+	return signed
+}
+
+func newTestPool(t *testing.T) pgxmock.PgxPoolIface {
+	t.Helper()
+
+	pool, err := pgxmock.NewPool(pgxmock.QueryMatcherOption(pgxmock.QueryMatcherRegexp))
+
+	if err != nil {
+		t.Fatalf("failed to create mock pool: %v", err)
+	}
+
+	t.Cleanup(func() { pool.Close() })
+
+	return pool
+}
+
+func TestRouter_HealthzRequiresNoAuth(t *testing.T) {
+	pool := newTestPool(t)
+	jwks := newTestJWKS(t)
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL)
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+}
+
+func TestRouter_JWTReachesListIssuesWithProjectScope(t *testing.T) {
+	pool := newTestPool(t)
+	jwks := newTestJWKS(t)
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL)
+
+	pool.ExpectQuery(`SELECT id FROM users WHERE supabase_id = \$1`).
+		WithArgs(testSupabaseID).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(7))
+	pool.ExpectQuery(`SELECT workspace_id FROM workspace_members WHERE user_id = \$1 AND workspace_id = \$2`).
+		WithArgs(7, 21).
+		WillReturnRows(pgxmock.NewRows([]string{"workspace_id"}).AddRow(21))
+	pool.ExpectQuery(`SELECT id FROM projects WHERE workspace_id = \$1 AND slug = \$2`).
+		WithArgs(21, "my-first-project").
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(30))
+	pool.ExpectQuery(`SELECT i\.id, i\.display_id, it\.name, i\.title, i\.status, p\.display_id`).
+		WithArgs("", 21, 30).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "display_id", "type_name", "title", "status", "parent_display_id"}).
+			AddRow(1, "MFP-1", "story", "First issue", "open", nil))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/projects/my-first-project/issues", nil)
+	req.Header.Set("Authorization", "Bearer "+jwks.token(t))
+	req.Header.Set("X-Workspace-ID", "21")
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	if !strings.Contains(rec.Body.String(), "MFP-1") {
+		t.Errorf("expected issued summary in response, got %s", rec.Body.String())
+	}
+
+	if err := pool.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}
+
+func TestRouter_CrossWorkspaceProjectReturns404(t *testing.T) {
+	pool := newTestPool(t)
+	jwks := newTestJWKS(t)
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL)
+
+	pool.ExpectQuery(`SELECT id FROM users WHERE supabase_id = \$1`).
+		WithArgs(testSupabaseID).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(7))
+	pool.ExpectQuery(`SELECT workspace_id FROM workspace_members WHERE user_id = \$1 ORDER BY workspace_id LIMIT 1`).
+		WithArgs(7).
+		WillReturnRows(pgxmock.NewRows([]string{"workspace_id"}).AddRow(9))
+	// Project lives in another workspace: scoped lookup returns no rows.
+	pool.ExpectQuery(`SELECT id FROM projects WHERE workspace_id = \$1 AND slug = \$2`).
+		WithArgs(9, "other-project").
+		WillReturnRows(pgxmock.NewRows([]string{"id"}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/projects/other-project/issues", nil)
+	req.Header.Set("Authorization", "Bearer "+jwks.token(t))
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	if err := pool.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}
+
+func TestRouter_MeUnprovisionedReturns404WithoutWrites(t *testing.T) {
+	pool := newTestPool(t)
+	jwks := newTestJWKS(t)
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL)
+
+	pool.ExpectQuery(`SELECT id FROM users WHERE supabase_id = \$1`).
+		WithArgs(testSupabaseID).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
+	req.Header.Set("Authorization", "Bearer "+jwks.token(t))
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	if rec.Body.String() != `{"error":"not_provisioned"}` {
+		t.Errorf("unexpected body: %s", rec.Body.String())
+	}
+
+	if err := pool.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}
+
+func TestRouter_AgentRouteRejectsJWT(t *testing.T) {
+	pool := newTestPool(t)
+	jwks := newTestJWKS(t)
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/issues", nil)
+	req.Header.Set("Authorization", "Bearer "+jwks.token(t))
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	if err := pool.ExpectationsWereMet(); err != nil {
+		t.Errorf("unexpected database calls: %v", err)
+	}
+}

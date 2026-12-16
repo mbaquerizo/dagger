@@ -24,11 +24,11 @@ func newFixture(t *testing.T) (pgxmock.PgxPoolIface, func(http.Handler) http.Han
 	return pool, NewMiddleware(pool)
 }
 
-func TestMiddleware_HealthCheckBypass(t *testing.T) {
+func TestMiddleware_HealthzHasNoBypass(t *testing.T) {
 	_, middleware := newFixture(t)
 
 	handler := middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
+		t.Error("handler should not be called without credentials")
 	}))
 
 	req := httptest.NewRequest("GET", "/healthz", nil)
@@ -36,8 +36,8 @@ func TestMiddleware_HealthCheckBypass(t *testing.T) {
 
 	handler.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusOK {
-		t.Errorf("expected 200, got %d", rec.Code)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("expected 401, got %d", rec.Code)
 	}
 }
 
