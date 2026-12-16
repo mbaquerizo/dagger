@@ -13,6 +13,7 @@ import (
 	"github.com/mbaquerizo/dagger/internal/auth"
 	"github.com/mbaquerizo/dagger/internal/db"
 	"github.com/mbaquerizo/dagger/internal/docs"
+	"github.com/mbaquerizo/dagger/internal/httpx"
 	"github.com/mbaquerizo/dagger/internal/issues"
 	"github.com/mbaquerizo/dagger/internal/mcp"
 	"github.com/mbaquerizo/dagger/internal/publish"
@@ -64,6 +65,9 @@ func main() {
 
 func newRouter(pool routerPool, baseURL, supabaseURL string) http.Handler {
 	r := chi.NewRouter()
+
+	// Outermost, so every request, including /healthz, gets a correlation ID.
+	r.Use(httpx.RequestID())
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
