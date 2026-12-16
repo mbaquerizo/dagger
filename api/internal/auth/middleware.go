@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/mbaquerizo/dagger/internal/httpx"
 )
 
 type keyQuerier interface {
@@ -53,10 +54,12 @@ func NewMiddleware(q keyQuerier) func(http.Handler) http.Handler {
 					return
 				}
 
+				httpx.SetLogError(ctx, err)
 				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 				return
 			}
 
+			httpx.SetLogKeyID(ctx, keyID)
 			ctx = WithKeyID(ctx, keyID)
 			ctx = WithWorkspaceID(ctx, workspaceID)
 
