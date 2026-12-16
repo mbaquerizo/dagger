@@ -49,6 +49,10 @@ func main() {
 		log.Fatal("SUPABASE_URL environment variable is required")
 	}
 
+	// Optional. Empty disables browser cross-origin access (non-browser clients
+	// without an Origin header are unaffected).
+	allowedOrigin := os.Getenv("ALLOWED_ORIGIN")
+
 	pool, err := db.Connect(databaseURL)
 
 	if err != nil {
@@ -59,14 +63,14 @@ func main() {
 
 	logger := httpx.NewLoggerFromEnv()
 
-	r := newRouter(pool, baseURL, supabaseURL, logger)
+	r := newRouter(pool, baseURL, supabaseURL, allowedOrigin, logger)
 
 	log.Println("server starting on :8080")
 
 	http.ListenAndServe(":8080", r)
 }
 
-func newRouter(pool routerPool, baseURL, supabaseURL string, logger *slog.Logger) http.Handler {
+func newRouter(pool routerPool, baseURL, supabaseURL, allowedOrigin string, logger *slog.Logger) http.Handler {
 	r := chi.NewRouter()
 
 	// Must stay first: it covers /healthz, and logging (DGR-41) registered
@@ -74,6 +78,10 @@ func newRouter(pool routerPool, baseURL, supabaseURL string, logger *slog.Logger
 	r.Use(httpx.RequestID())
 	// Before auth so /healthz and 401 responses are logged too.
 	r.Use(httpx.Logging(logger))
+	// After correlation/logging and before both auth stacks, so allowed
+	// preflights never hit auth and disallowed origins are rejected early.
+	// /healthz is skipped inside the middleware.
+	r.Use(httpx.CORS(allowedOrigin))
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
