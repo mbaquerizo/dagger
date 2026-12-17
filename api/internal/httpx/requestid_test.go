@@ -1,17 +1,16 @@
 package httpx
 
 import (
-	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
-// serve runs a request through the middleware with a handler that records the
-// context ID and returns a 200.
-func serve(t *testing.T, incoming string) (*httptest.ResponseRecorder, string) {
+func serveWithRequestIDMiddleware(t *testing.T, incoming string) (*httptest.ResponseRecorder, string) {
 	t.Helper()
 
 	var contextID string
@@ -42,51 +41,17 @@ func serve(t *testing.T, incoming string) (*httptest.ResponseRecorder, string) {
 }
 
 func isUUIDv7(id string) bool {
-	if len(id) != 36 {
+	parsed, err := uuid.Parse(id)
+
+	if err != nil {
 		return false
 	}
 
-	for i := 0; i < len(id); i++ {
-		if i == 8 || i == 13 || i == 18 || i == 23 {
-			if id[i] != '-' {
-				return false
-			}
-
-			continue
-		}
-
-		c := id[i]
-
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-
-	return id[14] == '7' && (id[19] == '8' || id[19] == '9' || id[19] == 'a' || id[19] == 'b')
-}
-
-// uuidv7Millis decodes the 48-bit big-endian millisecond timestamp that UUIDv7
-// stores in bytes 0-5.
-func uuidv7Millis(t *testing.T, id string) uint64 {
-	t.Helper()
-
-	raw, err := hex.DecodeString(id[0:8] + id[9:13])
-
-	if err != nil {
-		t.Fatalf("decoding timestamp of %q: %v", id, err)
-	}
-
-	var ms uint64
-
-	for _, b := range raw {
-		ms = ms<<8 | uint64(b)
-	}
-
-	return ms
+	return parsed.Version() == 7 && parsed.Variant() == uuid.RFC4122
 }
 
 func TestRequestID_GeneratesUUIDv7(t *testing.T) {
-	rec, contextID := serve(t, "")
+	rec, contextID := serveWithRequestIDMiddleware(t, "")
 
 	got := rec.Header().Get(HeaderRequestID)
 
@@ -104,7 +69,7 @@ func TestRequestID_GeneratesUUIDv7(t *testing.T) {
 }
 
 func TestRequestID_GenerationTimestampIsCurrent(t *testing.T) {
-	rec, _ := serve(t, "")
+	rec, _ := serveWithRequestIDMiddleware(t, "")
 
 	id := rec.Header().Get(HeaderRequestID)
 
@@ -112,17 +77,24 @@ func TestRequestID_GenerationTimestampIsCurrent(t *testing.T) {
 		t.Fatalf("expected UUIDv7 response header, got %q", id)
 	}
 
+	parsed, err := uuid.Parse(id)
+
+	if err != nil {
+		t.Fatalf("parsing request ID %q: %v", id, err)
+	}
+
 	before := time.Now().UnixMilli()
-	ms := uuidv7Millis(t, id)
+	seconds, nanos := parsed.Time().UnixTime()
+	generatedMillis := seconds*1000 + nanos/1_000_000
 	after := time.Now().UnixMilli()
 
-	if ms+1000 < uint64(before) || ms > uint64(after)+1000 {
-		t.Errorf("expected timestamp within one second of %d, got %d", before, ms)
+	if generatedMillis+1000 < before || generatedMillis > after+1000 {
+		t.Errorf("expected timestamp within one second of %d, got %d", before, generatedMillis)
 	}
 }
 
 func TestRequestID_ContextMatchesHeader(t *testing.T) {
-	rec, contextID := serve(t, "")
+	rec, contextID := serveWithRequestIDMiddleware(t, "")
 
 	if contextID == "" {
 		t.Fatal("expected request ID in context")
@@ -142,12 +114,12 @@ func TestRequestID_PropagatesIncoming(t *testing.T) {
 		{name: "uuid", incoming: "0192f3a4-1111-7000-8000-000000000000", want: "0192f3a4-1111-7000-8000-000000000000"},
 		{name: "opaque token", incoming: "edge-proxy-abc123", want: "edge-proxy-abc123"},
 		{name: "trimmed", incoming: "  spaced-id  ", want: "spaced-id"},
-		{name: "max length", incoming: strings.Repeat("a", maxRequestIDLen), want: strings.Repeat("a", maxRequestIDLen)},
+		{name: "max length", incoming: strings.Repeat("a", maxIncomingRequestIDLength), want: strings.Repeat("a", maxIncomingRequestIDLength)},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec, contextID := serve(t, tt.incoming)
+			rec, contextID := serveWithRequestIDMiddleware(t, tt.incoming)
 
 			if got := rec.Header().Get(HeaderRequestID); got != tt.want {
 				t.Errorf("expected header %q, got %q", tt.want, got)
@@ -165,7 +137,7 @@ func TestRequestID_RegeneratesUnsafeIncoming(t *testing.T) {
 		name     string
 		incoming string
 	}{
-		{name: "too long", incoming: strings.Repeat("a", maxRequestIDLen+1)},
+		{name: "too long", incoming: strings.Repeat("a", maxIncomingRequestIDLength+1)},
 		{name: "control character", incoming: "abc\n123"},
 		{name: "non ascii", incoming: "abc\u00e9123"},
 		{name: "whitespace only", incoming: "   "},
@@ -176,7 +148,7 @@ func TestRequestID_RegeneratesUnsafeIncoming(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec, contextID := serve(t, tt.incoming)
+			rec, contextID := serveWithRequestIDMiddleware(t, tt.incoming)
 
 			got := rec.Header().Get(HeaderRequestID)
 
@@ -199,7 +171,7 @@ func TestRequestID_UniquePerRequest(t *testing.T) {
 	seen := make(map[string]bool)
 
 	for i := 0; i < 100; i++ {
-		rec, _ := serve(t, "")
+		rec, _ := serveWithRequestIDMiddleware(t, "")
 
 		id := rec.Header().Get(HeaderRequestID)
 

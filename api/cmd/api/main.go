@@ -66,9 +66,8 @@ func main() {
 func newRouter(pool routerPool, baseURL, supabaseURL string) http.Handler {
 	r := chi.NewRouter()
 
-	// Outermost, so every request, including /healthz, gets a correlation ID.
-	// Ordering contract: structured logging (DGR-41) must be registered after
-	// this, otherwise its log lines lose the request ID.
+	// Must stay first: it covers /healthz, and logging (DGR-41) registered
+	// before it would miss the request ID.
 	r.Use(httpx.RequestID())
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
