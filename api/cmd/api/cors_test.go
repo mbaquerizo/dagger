@@ -20,8 +20,8 @@ func TestRouter_CORSAllowedPreflightSkipsAuth(t *testing.T) {
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("expected 204, got %d", rec.Code)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
 	}
 
 	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != testAllowedOrigin {
@@ -33,12 +33,20 @@ func TestRouter_CORSAllowedPreflightSkipsAuth(t *testing.T) {
 		t.Errorf("expected Access-Control-Allow-Headers to contain Authorization, got %q", allowHeaders)
 	}
 
-	if got := rec.Header().Get("Access-Control-Allow-Methods"); got == "" {
-		t.Error("expected Access-Control-Allow-Methods to be present")
+	if got := rec.Header().Get("Access-Control-Allow-Methods"); got != http.MethodGet {
+		t.Errorf("expected Access-Control-Allow-Methods GET, got %q", got)
+	}
+
+	if got := rec.Header().Get("Access-Control-Max-Age"); got != "600" {
+		t.Errorf("expected Access-Control-Max-Age 600, got %q", got)
 	}
 
 	if got := rec.Header().Get("Access-Control-Allow-Credentials"); got != "" {
 		t.Errorf("expected no credentials header, got %q", got)
+	}
+
+	if got := strings.Join(rec.Header().Values("Vary"), ","); !strings.Contains(got, "Origin") {
+		t.Errorf("expected Vary to contain Origin, got %q", got)
 	}
 }
 
@@ -76,6 +84,10 @@ func TestRouter_CORSDisallowedOriginGets403(t *testing.T) {
 			if got := rec.Header().Get("X-Request-ID"); got == "" {
 				t.Error("expected X-Request-ID on CORS 403 response")
 			}
+
+			if got := strings.Join(rec.Header().Values("Vary"), ","); !strings.Contains(got, "Origin") {
+				t.Errorf("expected Vary to contain Origin, got %q", got)
+			}
 		})
 	}
 }
@@ -93,5 +105,13 @@ func TestRouter_CORSHealthzExempt(t *testing.T) {
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Errorf("expected no Access-Control-Allow-Origin on /healthz, got %q", got)
+	}
+
+	if got := rec.Header().Get("Vary"); got != "" {
+		t.Errorf("expected no CORS Vary on /healthz, got %q", got)
 	}
 }

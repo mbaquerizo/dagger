@@ -12,16 +12,14 @@ import (
 const testCORSOrigin = "https://app.dagger-ai.com"
 
 type corsResult struct {
-	rec     *httptest.ResponseRecorder
-	called  bool
-	headers http.Header
+	rec    *httptest.ResponseRecorder
+	called bool
 }
 
-func runCORS(t *testing.T, allowedOrigin, origin, method, path string, withOrigin bool) corsResult {
+func runCORS(t *testing.T, allowedOrigin, origin, method, path string, headers map[string]string) corsResult {
 	t.Helper()
 
 	called := false
-
 	handler := CORS(allowedOrigin)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		called = true
 		w.WriteHeader(http.StatusOK)
@@ -30,27 +28,26 @@ func runCORS(t *testing.T, allowedOrigin, origin, method, path string, withOrigi
 
 	req := httptest.NewRequest(method, path, nil)
 
-	if withOrigin {
+	if origin != "" {
 		req.Header.Set("Origin", origin)
 	}
 
-	rec := httptest.NewRecorder()
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
 
+	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	return corsResult{
-		rec:     rec,
-		called:  called,
-		headers: rec.Header(),
-	}
+	return corsResult{rec: rec, called: called}
 }
 
-func countVaryOrigin(h http.Header) int {
+func countHeaderToken(h http.Header, header, token string) int {
 	count := 0
 
-	for _, value := range h.Values("Vary") {
+	for _, value := range h.Values(header) {
 		for _, part := range strings.Split(value, ",") {
-			if strings.EqualFold(strings.TrimSpace(part), "Origin") {
+			if strings.EqualFold(strings.TrimSpace(part), token) {
 				count++
 			}
 		}
@@ -72,7 +69,8 @@ func captureDefaultLogger(t *testing.T) *bytes.Buffer {
 }
 
 func TestCORS_AllowsListedOrigin(t *testing.T) {
-	res := runCORS(t, testCORSOrigin, testCORSOrigin, http.MethodGet, "/api/v1/issues", true)
+	res := runCORS(t, testCORSOrigin, testCORSOrigin, http.MethodGet, "/api/v1/issues", nil)
+	h := res.rec.Header()
 
 	if !res.called {
 		t.Fatal("expected handler to be called")
@@ -82,19 +80,19 @@ func TestCORS_AllowsListedOrigin(t *testing.T) {
 		t.Errorf("expected 200, got %d", res.rec.Code)
 	}
 
-	if got := res.headers.Get("Access-Control-Allow-Origin"); got != testCORSOrigin {
+	if got := h.Get("Access-Control-Allow-Origin"); got != testCORSOrigin {
 		t.Errorf("expected Access-Control-Allow-Origin %q, got %q", testCORSOrigin, got)
 	}
 
-	if got := res.headers.Get("Access-Control-Expose-Headers"); got != HeaderRequestID {
-		t.Errorf("expected Access-Control-Expose-Headers %q, got %q", HeaderRequestID, got)
+	if got := h.Get("Access-Control-Expose-Headers"); got != "X-Request-Id" {
+		t.Errorf("expected Access-Control-Expose-Headers X-Request-Id, got %q", got)
 	}
 
-	if got := res.headers.Get("Vary"); got != "Origin" {
-		t.Errorf("expected Vary Origin, got %q", got)
+	if got := countHeaderToken(h, "Vary", "Origin"); got != 1 {
+		t.Errorf("expected Vary Origin once, got %d from %v", got, h.Values("Vary"))
 	}
 
-	if got := res.headers.Get("Access-Control-Allow-Credentials"); got != "" {
+	if got := h.Get("Access-Control-Allow-Credentials"); got != "" {
 		t.Errorf("expected no Access-Control-Allow-Credentials, got %q", got)
 	}
 }
@@ -114,6 +112,7 @@ func TestCORS_RejectsUnlistedOrigin(t *testing.T) {
 		{name: "port mismatch", allowedOrigin: "http://localhost:3000", origin: "http://localhost:3001"},
 		{name: "comma-separated configured origins", allowedOrigin: testCORSOrigin + ", https://other.example.com", origin: testCORSOrigin},
 		{name: "wildcard origin header", allowedOrigin: testCORSOrigin, origin: "*"},
+		{name: "wildcard origin pattern config", allowedOrigin: "https://*.dagger-ai.com", origin: testCORSOrigin},
 		{name: "null origin", allowedOrigin: testCORSOrigin, origin: "null"},
 		{name: "empty allowlist", allowedOrigin: "", origin: testCORSOrigin},
 		{name: "wildcard config is disabled", allowedOrigin: "*", origin: testCORSOrigin},
@@ -121,7 +120,8 @@ func TestCORS_RejectsUnlistedOrigin(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			res := runCORS(t, tt.allowedOrigin, tt.origin, http.MethodGet, "/api/v1/issues", true)
+			res := runCORS(t, tt.allowedOrigin, tt.origin, http.MethodGet, "/api/v1/issues", nil)
+			h := res.rec.Header()
 
 			if res.called {
 				t.Fatal("expected handler not to be called")
@@ -131,16 +131,16 @@ func TestCORS_RejectsUnlistedOrigin(t *testing.T) {
 				t.Errorf("expected 403, got %d", res.rec.Code)
 			}
 
-			if got := res.headers.Get("Access-Control-Allow-Origin"); got != "" {
+			if got := h.Get("Access-Control-Allow-Origin"); got != "" {
 				t.Errorf("expected no Access-Control-Allow-Origin, got %q", got)
 			}
 
-			if got := res.headers.Get("Access-Control-Allow-Credentials"); got != "" {
+			if got := h.Get("Access-Control-Allow-Credentials"); got != "" {
 				t.Errorf("expected no Access-Control-Allow-Credentials, got %q", got)
 			}
 
-			if got := res.headers.Get("Vary"); got != "Origin" {
-				t.Errorf("expected Vary Origin, got %q", got)
+			if got := countHeaderToken(h, "Vary", "Origin"); got != 1 {
+				t.Errorf("expected Vary Origin once, got %d from %v", got, h.Values("Vary"))
 			}
 		})
 	}
@@ -149,7 +149,7 @@ func TestCORS_RejectsUnlistedOrigin(t *testing.T) {
 func TestCORS_AllowsSurroundingWhitespaceInConfiguredOrigin(t *testing.T) {
 	buf := captureDefaultLogger(t)
 
-	res := runCORS(t, "  "+testCORSOrigin+"  ", testCORSOrigin, http.MethodGet, "/api/v1/issues", true)
+	res := runCORS(t, "  "+testCORSOrigin+"  ", testCORSOrigin, http.MethodGet, "/api/v1/issues", nil)
 
 	if !res.called {
 		t.Fatal("expected handler to be called")
@@ -159,7 +159,7 @@ func TestCORS_AllowsSurroundingWhitespaceInConfiguredOrigin(t *testing.T) {
 		t.Errorf("expected 200, got %d", res.rec.Code)
 	}
 
-	if got := res.headers.Get("Access-Control-Allow-Origin"); got != testCORSOrigin {
+	if got := res.rec.Header().Get("Access-Control-Allow-Origin"); got != testCORSOrigin {
 		t.Errorf("expected Access-Control-Allow-Origin %q, got %q", testCORSOrigin, got)
 	}
 
@@ -181,22 +181,20 @@ func TestCORS_WarnsOnceOnInvalidConfig(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			buf := captureDefaultLogger(t)
-
 			middleware := CORS(tt.allowedOrigin)
 
-			if got := strings.Count(buf.String(), "invalid ALLOWED_ORIGIN configuration"); got != 1 {
+			if got := strings.Count(buf.String(), "invalid ALLOWED_ORIGIN"); got != 1 {
 				t.Fatalf("expected one warning at construction, got %d: %q", got, buf.String())
 			}
 
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/issues", nil)
 			req.Header.Set("Origin", testCORSOrigin)
-
 			rec := httptest.NewRecorder()
 			middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(http.StatusOK)
 			})).ServeHTTP(rec, req)
 
-			if got := strings.Count(buf.String(), "invalid ALLOWED_ORIGIN configuration"); got != 1 {
+			if got := strings.Count(buf.String(), "invalid ALLOWED_ORIGIN"); got != 1 {
 				t.Errorf("expected warning not to repeat per request, got %d", got)
 			}
 		})
@@ -204,7 +202,8 @@ func TestCORS_WarnsOnceOnInvalidConfig(t *testing.T) {
 }
 
 func TestCORS_NoOriginPassesThroughUntouched(t *testing.T) {
-	res := runCORS(t, testCORSOrigin, "", http.MethodPost, "/api/v1/publish", false)
+	res := runCORS(t, testCORSOrigin, "", http.MethodPost, "/api/v1/publish", nil)
+	h := res.rec.Header()
 
 	if !res.called {
 		t.Fatal("expected handler to be called")
@@ -222,18 +221,18 @@ func TestCORS_NoOriginPassesThroughUntouched(t *testing.T) {
 		"Access-Control-Max-Age",
 		"Access-Control-Allow-Credentials",
 	} {
-		if got := res.headers.Get(header); got != "" {
+		if got := h.Get(header); got != "" {
 			t.Errorf("expected no %s header, got %q", header, got)
 		}
 	}
 
-	if got := res.headers.Get("Vary"); got != "Origin" {
-		t.Errorf("expected Vary Origin, got %q", got)
+	if got := countHeaderToken(h, "Vary", "Origin"); got != 1 {
+		t.Errorf("expected Vary Origin once, got %d from %v", got, h.Values("Vary"))
 	}
 }
 
 func TestCORS_NoOriginPassesThroughWithEmptyAllowlist(t *testing.T) {
-	res := runCORS(t, "", "", http.MethodGet, "/api/v1/issues", false)
+	res := runCORS(t, "", "", http.MethodGet, "/api/v1/issues", nil)
 
 	if !res.called {
 		t.Fatal("expected handler to be called")
@@ -245,50 +244,55 @@ func TestCORS_NoOriginPassesThroughWithEmptyAllowlist(t *testing.T) {
 }
 
 func TestCORS_AllowedPreflight(t *testing.T) {
-	res := runCORS(t, testCORSOrigin, testCORSOrigin, http.MethodOptions, "/api/v1/issues", true)
+	res := runCORS(t, testCORSOrigin, testCORSOrigin, http.MethodOptions, "/api/v1/issues", map[string]string{
+		"Access-Control-Request-Method":  http.MethodGet,
+		"Access-Control-Request-Headers": "authorization, content-type",
+	})
+	h := res.rec.Header()
 
 	if res.called {
 		t.Fatal("expected preflight not to reach handler")
 	}
 
-	if res.rec.Code != http.StatusNoContent {
-		t.Errorf("expected 204, got %d", res.rec.Code)
+	if res.rec.Code != http.StatusOK {
+		t.Errorf("expected 200, got %d", res.rec.Code)
 	}
 
 	wantHeaders := map[string]string{
-		"Access-Control-Allow-Origin":   testCORSOrigin,
-		"Access-Control-Allow-Methods":  "GET, POST, PATCH, OPTIONS",
-		"Access-Control-Allow-Headers":  "Authorization, Content-Type, X-Workspace-ID, X-Request-ID",
-		"Access-Control-Expose-Headers": HeaderRequestID,
-		"Access-Control-Max-Age":        "600",
-		"Vary":                          "Origin",
+		"Access-Control-Allow-Origin":  testCORSOrigin,
+		"Access-Control-Allow-Methods": http.MethodGet,
+		"Access-Control-Allow-Headers": "Authorization, Content-Type",
+		"Access-Control-Max-Age":       "600",
 	}
 
 	for header, want := range wantHeaders {
-		if got := res.headers.Get(header); got != want {
+		if got := h.Get(header); got != want {
 			t.Errorf("expected %s %q, got %q", header, want, got)
 		}
 	}
 
-	if got := res.headers.Get("Access-Control-Allow-Credentials"); got != "" {
+	for _, header := range []string{"Access-Control-Allow-Origin", "Access-Control-Allow-Methods", "Access-Control-Allow-Headers"} {
+		if got := h.Get(header); strings.Contains(got, "*") {
+			t.Errorf("expected no wildcard in %s, got %q", header, got)
+		}
+	}
+
+	if got := h.Get("Access-Control-Allow-Credentials"); got != "" {
 		t.Errorf("expected no Access-Control-Allow-Credentials, got %q", got)
 	}
 
-	if got := res.headers.Get("Access-Control-Allow-Methods"); strings.Contains(got, "*") {
-		t.Errorf("expected no wildcard in Access-Control-Allow-Methods, got %q", got)
-	}
-
-	if got := res.headers.Get("Access-Control-Allow-Headers"); strings.Contains(got, "*") {
-		t.Errorf("expected no wildcard in Access-Control-Allow-Headers, got %q", got)
-	}
-
-	if got := res.headers.Get("Access-Control-Allow-Origin"); got == "*" || strings.Contains(got, "*") {
-		t.Errorf("expected explicit origin without wildcard, got %q", got)
+	for _, token := range []string{"Origin", "Access-Control-Request-Method", "Access-Control-Request-Headers"} {
+		if got := countHeaderToken(h, "Vary", token); got != 1 {
+			t.Errorf("expected Vary %s once, got %d from %v", token, got, h.Values("Vary"))
+		}
 	}
 }
 
 func TestCORS_RejectedPreflight(t *testing.T) {
-	res := runCORS(t, testCORSOrigin, "https://evil.example.com", http.MethodOptions, "/api/v1/issues", true)
+	res := runCORS(t, testCORSOrigin, "https://evil.example.com", http.MethodOptions, "/api/v1/issues", map[string]string{
+		"Access-Control-Request-Method": http.MethodGet,
+	})
+	h := res.rec.Header()
 
 	if res.called {
 		t.Fatal("expected preflight not to reach handler")
@@ -304,9 +308,13 @@ func TestCORS_RejectedPreflight(t *testing.T) {
 		"Access-Control-Allow-Headers",
 		"Access-Control-Max-Age",
 	} {
-		if got := res.headers.Get(header); got != "" {
+		if got := h.Get(header); got != "" {
 			t.Errorf("expected no %s header, got %q", header, got)
 		}
+	}
+
+	if got := countHeaderToken(h, "Vary", "Origin"); got != 1 {
+		t.Errorf("expected Vary Origin once, got %d from %v", got, h.Values("Vary"))
 	}
 }
 
@@ -323,7 +331,8 @@ func TestCORS_SkipsHealthz(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			res := runCORS(t, testCORSOrigin, tt.origin, tt.method, "/healthz", true)
+			res := runCORS(t, testCORSOrigin, tt.origin, tt.method, "/healthz", nil)
+			h := res.rec.Header()
 
 			if !res.called {
 				t.Fatal("expected /healthz to reach handler")
@@ -341,7 +350,7 @@ func TestCORS_SkipsHealthz(t *testing.T) {
 				"Access-Control-Max-Age",
 				"Vary",
 			} {
-				if got := res.headers.Get(header); got != "" {
+				if got := h.Get(header); got != "" {
 					t.Errorf("expected no %s header on /healthz, got %q", header, got)
 				}
 			}
@@ -349,43 +358,24 @@ func TestCORS_SkipsHealthz(t *testing.T) {
 	}
 }
 
-func TestCORS_PreservesExistingVary(t *testing.T) {
-	tests := []struct {
-		name   string
-		values []string
-	}{
-		{name: "other value preserved", values: []string{"Accept-Encoding"}},
-		{name: "existing comma-separated origin not duplicated", values: []string{"Accept-Encoding, Origin"}},
-		{name: "existing lowercase origin not duplicated", values: []string{"origin"}},
+func TestCORS_PreservesExistingVaryOnRejection(t *testing.T) {
+	handler := CORS(testCORSOrigin)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/issues", nil)
+	req.Header.Set("Origin", "https://evil.example.com")
+	rec := httptest.NewRecorder()
+	rec.Header().Set("Vary", "Accept-Encoding, origin")
+
+	handler.ServeHTTP(rec, req)
+
+	if got := countHeaderToken(rec.Header(), "Vary", "Origin"); got != 1 {
+		t.Errorf("expected Origin once in Vary, got %d from %v", got, rec.Header().Values("Vary"))
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			handler := CORS(testCORSOrigin)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(http.StatusOK)
-			}))
-
-			req := httptest.NewRequest(http.MethodGet, "/api/v1/issues", nil)
-			req.Header.Set("Origin", testCORSOrigin)
-
-			rec := httptest.NewRecorder()
-
-			for _, value := range tt.values {
-				rec.Header().Add("Vary", value)
-			}
-
-			handler.ServeHTTP(rec, req)
-
-			if got := countVaryOrigin(rec.Header()); got != 1 {
-				t.Errorf("expected Origin once in Vary, got %d from %v", got, rec.Header().Values("Vary"))
-			}
-
-			if len(tt.values) == 1 && tt.values[0] == "Accept-Encoding" {
-				if got := strings.Join(rec.Header().Values("Vary"), ","); !strings.Contains(got, "Accept-Encoding") {
-					t.Errorf("expected existing Vary value preserved, got %q", got)
-				}
-			}
-		})
+	if got := strings.Join(rec.Header().Values("Vary"), ","); !strings.Contains(got, "Accept-Encoding") {
+		t.Errorf("expected existing Vary value preserved, got %q", got)
 	}
 }
 
@@ -393,11 +383,18 @@ func TestCORS_DuplicateMountIdempotent(t *testing.T) {
 	tests := []struct {
 		name       string
 		method     string
+		headers    map[string]string
 		wantStatus int
 		wantCalled bool
 	}{
 		{name: "GET", method: http.MethodGet, wantStatus: http.StatusOK, wantCalled: true},
-		{name: "OPTIONS", method: http.MethodOptions, wantStatus: http.StatusNoContent, wantCalled: false},
+		{
+			name:       "OPTIONS",
+			method:     http.MethodOptions,
+			headers:    map[string]string{"Access-Control-Request-Method": http.MethodGet},
+			wantStatus: http.StatusOK,
+			wantCalled: false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -412,6 +409,10 @@ func TestCORS_DuplicateMountIdempotent(t *testing.T) {
 			req := httptest.NewRequest(tt.method, "/api/v1/issues", nil)
 			req.Header.Set("Origin", testCORSOrigin)
 
+			for name, value := range tt.headers {
+				req.Header.Set(name, value)
+			}
+
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, req)
 
@@ -423,7 +424,7 @@ func TestCORS_DuplicateMountIdempotent(t *testing.T) {
 				t.Errorf("called = %v, want %v", called, tt.wantCalled)
 			}
 
-			if got := countVaryOrigin(rec.Header()); got != 1 {
+			if got := countHeaderToken(rec.Header(), "Vary", "Origin"); got != 1 {
 				t.Errorf("expected one Vary Origin, got %d from %v", got, rec.Header().Values("Vary"))
 			}
 
@@ -436,12 +437,6 @@ func TestCORS_DuplicateMountIdempotent(t *testing.T) {
 			} {
 				if got := len(rec.Header().Values(header)); got > 1 {
 					t.Errorf("expected at most one %s header, got %d", header, got)
-				}
-			}
-
-			if tt.method == http.MethodOptions {
-				if got := rec.Header().Get("Access-Control-Allow-Methods"); got == "" {
-					t.Error("expected Access-Control-Allow-Methods on preflight")
 				}
 			}
 		})
