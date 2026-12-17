@@ -15,12 +15,9 @@ import (
 
 const keyLogRecord contextKey = "log_record"
 
-// requestLog holds per-request fields that middleware downstream of Logging
-// enriches after the request context has been derived. It is stored by pointer
-// in the context because auth middleware chains r.WithContext: derived contexts
-// do not propagate values back up to the outer logging middleware, but they do
-// retain the pointer, so writes made here are visible after ServeHTTP returns.
-// Access is single-goroutine per request; the mutex is defensive.
+// requestLog is shared by pointer through the request context: auth middleware
+// enriches it after r.WithContext, when derived values cannot reach the outer
+// Logging middleware. Access is single-goroutine; the mutex is defensive.
 type requestLog struct {
 	mu        sync.Mutex
 	userID    int
@@ -31,7 +28,7 @@ type requestLog struct {
 	hasError  bool
 }
 
-type logSnapshot struct {
+type requestLogSnapshot struct {
 	userID    int
 	hasUserID bool
 	keyID     int
@@ -65,11 +62,11 @@ func (l *requestLog) setError(err error) {
 	l.mu.Unlock()
 }
 
-func (l *requestLog) snapshot() logSnapshot {
+func (l *requestLog) snapshot() requestLogSnapshot {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	return logSnapshot{
+	return requestLogSnapshot{
 		userID:    l.userID,
 		hasUserID: l.hasUserID,
 		keyID:     l.keyID,
@@ -79,39 +76,34 @@ func (l *requestLog) snapshot() logSnapshot {
 	}
 }
 
-func logRecordFromContext(ctx context.Context) *requestLog {
+func requestLogFromContext(ctx context.Context) *requestLog {
 	rec, _ := ctx.Value(keyLogRecord).(*requestLog)
 
 	return rec
 }
 
-// SetLogUserID records the authenticated application user ID for the request's
-// log line. It is a no-op when Logging middleware is not installed.
-func SetLogUserID(ctx context.Context, id int) {
-	if rec := logRecordFromContext(ctx); rec != nil {
+// RecordRequestUserID records the application user ID when request logging is active.
+func RecordRequestUserID(ctx context.Context, id int) {
+	if rec := requestLogFromContext(ctx); rec != nil {
 		rec.setUserID(id)
 	}
 }
 
-// SetLogKeyID records the authenticated API key ID for the request's log line.
-// It is a no-op when Logging middleware is not installed.
-func SetLogKeyID(ctx context.Context, id int) {
-	if rec := logRecordFromContext(ctx); rec != nil {
+// RecordRequestKeyID records the API key ID when request logging is active.
+func RecordRequestKeyID(ctx context.Context, id int) {
+	if rec := requestLogFromContext(ctx); rec != nil {
 		rec.setKeyID(id)
 	}
 }
 
-// SetLogError records an error message for a 5xx log line. It is a no-op when
-// Logging middleware is not installed or err is nil.
-func SetLogError(ctx context.Context, err error) {
-	if rec := logRecordFromContext(ctx); rec != nil {
+// RecordRequestError records an error when request logging is active.
+func RecordRequestError(ctx context.Context, err error) {
+	if rec := requestLogFromContext(ctx); rec != nil {
 		rec.setError(err)
 	}
 }
 
-// NewLoggerFromEnv builds the service's structured JSON logger. LOG_LEVEL
-// accepts debug, info, warn (or warning), and error, case-insensitively; unset
-// or invalid values fall back to info.
+// NewLoggerFromEnv builds a JSON logger at LOG_LEVEL, defaulting to info on invalid values.
 func NewLoggerFromEnv() *slog.Logger {
 	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
 		Level: parseLogLevel(os.Getenv("LOG_LEVEL")),
@@ -131,12 +123,7 @@ func parseLogLevel(raw string) slog.Level {
 	}
 }
 
-// Logging returns middleware that emits one JSON log line per request, after
-// the response is written. Mount it immediately after RequestID and before both
-// auth stacks so /healthz and rejected requests are covered too. Auth middleware
-// enriches the shared per-request record with SetLogUserID and SetLogKeyID;
-// 5xx responses log at error and include error only when SetLogError recorded
-// one.
+// Logging emits one JSON line per request; mount it after RequestID and before auth.
 func Logging(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -145,7 +132,7 @@ func Logging(logger *slog.Logger) func(http.Handler) http.Handler {
 			rec := &requestLog{}
 			ctx := context.WithValue(r.Context(), keyLogRecord, rec)
 			requestID, _ := RequestIDFromContext(ctx)
-			sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+			sw := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 
 			defer func() {
 				p := recover()
@@ -201,16 +188,14 @@ func Logging(logger *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
-// statusWriter records the response status while preserving streaming and
-// hijacking through http.Flusher, http.Hijacker, and Unwrap for
-// http.ResponseController.
-type statusWriter struct {
+// statusRecorder tracks the final status while forwarding Flush, Hijack, and Unwrap.
+type statusRecorder struct {
 	http.ResponseWriter
 	status      int
 	wroteHeader bool
 }
 
-func (w *statusWriter) WriteHeader(status int) {
+func (w *statusRecorder) WriteHeader(status int) {
 	if w.wroteHeader {
 		return
 	}
@@ -225,7 +210,7 @@ func (w *statusWriter) WriteHeader(status int) {
 	w.ResponseWriter.WriteHeader(status)
 }
 
-func (w *statusWriter) Write(b []byte) (int, error) {
+func (w *statusRecorder) Write(b []byte) (int, error) {
 	if !w.wroteHeader {
 		w.wroteHeader = true
 		w.status = http.StatusOK
@@ -234,7 +219,7 @@ func (w *statusWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
-func (w *statusWriter) Flush() {
+func (w *statusRecorder) Flush() {
 	if !w.wroteHeader {
 		w.WriteHeader(http.StatusOK)
 	}
@@ -244,7 +229,7 @@ func (w *statusWriter) Flush() {
 	}
 }
 
-func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+func (w *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	if hijacker, ok := w.ResponseWriter.(http.Hijacker); ok {
 		return hijacker.Hijack()
 	}
@@ -252,6 +237,6 @@ func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	return nil, nil, http.ErrNotSupported
 }
 
-func (w *statusWriter) Unwrap() http.ResponseWriter {
+func (w *statusRecorder) Unwrap() http.ResponseWriter {
 	return w.ResponseWriter
 }

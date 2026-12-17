@@ -72,8 +72,7 @@ func newRouter(pool routerPool, baseURL, supabaseURL string, logger *slog.Logger
 	// Must stay first: it covers /healthz, and logging (DGR-41) registered
 	// before it would miss the request ID.
 	r.Use(httpx.RequestID())
-	// Immediately after RequestID and before both auth stacks, so /healthz,
-	// rejected requests, and all authenticated routes are logged.
+	// Before auth so /healthz and 401 responses are logged too.
 	r.Use(httpx.Logging(logger))
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {

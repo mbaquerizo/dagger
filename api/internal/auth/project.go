@@ -44,8 +44,7 @@ func NewRequireProject(q rowQuerier) func(http.Handler) http.Handler {
 					return
 				}
 
-				// Coupling to httpx: attach the DB error to the request log record.
-				httpx.SetLogError(r.Context(), err)
+				httpx.RecordRequestError(r.Context(), err)
 				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 				return
 			}

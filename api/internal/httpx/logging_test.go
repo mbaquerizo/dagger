@@ -46,8 +46,8 @@ func TestLogging_LogsJSONFields(t *testing.T) {
 	logger := newTestLogger(&buf)
 
 	handler := RequestID()(Logging(logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		SetLogUserID(r.Context(), 42)
-		SetLogKeyID(r.Context(), 7)
+		RecordRequestUserID(r.Context(), 42)
+		RecordRequestKeyID(r.Context(), 7)
 
 		w.WriteHeader(http.StatusCreated)
 		w.Write([]byte(`{"ok":true}`))
@@ -206,25 +206,25 @@ func TestLogging_PanicStillLogsLine(t *testing.T) {
 	}
 }
 
-type recordingStatusWriter struct {
+type recordingResponseWriter struct {
 	header http.Header
 	codes  []int
 	body   bytes.Buffer
 }
 
-func newRecordingStatusWriter() *recordingStatusWriter {
-	return &recordingStatusWriter{header: make(http.Header)}
+func newRecordingResponseWriter() *recordingResponseWriter {
+	return &recordingResponseWriter{header: make(http.Header)}
 }
 
-func (w *recordingStatusWriter) Header() http.Header {
+func (w *recordingResponseWriter) Header() http.Header {
 	return w.header
 }
 
-func (w *recordingStatusWriter) WriteHeader(status int) {
+func (w *recordingResponseWriter) WriteHeader(status int) {
 	w.codes = append(w.codes, status)
 }
 
-func (w *recordingStatusWriter) Write(b []byte) (int, error) {
+func (w *recordingResponseWriter) Write(b []byte) (int, error) {
 	return w.body.Write(b)
 }
 
@@ -237,7 +237,7 @@ func TestLogging_EarlyHintsDoesNotLatchStatus(t *testing.T) {
 		w.WriteHeader(http.StatusCreated)
 	})))
 
-	rec := newRecordingStatusWriter()
+	rec := newRecordingResponseWriter()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/resource", nil))
 
 	if len(rec.codes) != 2 || rec.codes[0] != http.StatusEarlyHints || rec.codes[1] != http.StatusCreated {
@@ -256,7 +256,7 @@ func TestLogging_5xxLogsAtErrorWithRecordedError(t *testing.T) {
 
 	logger := newTestLogger(&buf)
 	handler := RequestID()(Logging(logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		SetLogError(r.Context(), errors.New("database unavailable"))
+		RecordRequestError(r.Context(), errors.New("database unavailable"))
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 	})))
 
@@ -330,12 +330,12 @@ func TestLogging_PreservesFlusher(t *testing.T) {
 	}
 }
 
-type hijackWriter struct {
+type hijackableResponseWriter struct {
 	http.ResponseWriter
 	hijacked bool
 }
 
-func (w *hijackWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+func (w *hijackableResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	w.hijacked = true
 
 	return nil, nil, nil
@@ -359,7 +359,7 @@ func TestLogging_DelegatesHijacker(t *testing.T) {
 	})))
 
 	rec := httptest.NewRecorder()
-	writer := &hijackWriter{ResponseWriter: rec}
+	writer := &hijackableResponseWriter{ResponseWriter: rec}
 	handler.ServeHTTP(writer, httptest.NewRequest(http.MethodGet, "/upgrade", nil))
 
 	if !writer.hijacked {
