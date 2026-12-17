@@ -56,14 +56,12 @@ func NewRequireUser(q rowQuerier) func(http.Handler) http.Handler {
 					return
 				}
 
-				// Coupling to httpx: attach the DB error to the request log record.
-				httpx.SetLogError(ctx, err)
+				httpx.RecordRequestError(ctx, err)
 				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 				return
 			}
 
-			// Coupling to httpx: enrich the httpx logger with the user identity.
-			httpx.SetLogUserID(ctx, userID)
+			httpx.RecordRequestUserID(ctx, userID)
 
 			workspaceID, handled := resolveWorkspace(ctx, q, w, r, userID)
 
@@ -105,8 +103,7 @@ func resolveWorkspace(ctx context.Context, q rowQuerier, w http.ResponseWriter, 
 				return 0, true
 			}
 
-			// Coupling to httpx: attach the DB error to the request log record.
-			httpx.SetLogError(ctx, err)
+			httpx.RecordRequestError(ctx, err)
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return 0, true
 		}
@@ -126,8 +123,7 @@ func resolveWorkspace(ctx context.Context, q rowQuerier, w http.ResponseWriter, 
 			return 0, true
 		}
 
-		// Coupling to httpx: attach the DB error to the request log record.
-		httpx.SetLogError(ctx, err)
+		httpx.RecordRequestError(ctx, err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return 0, true
 	}
