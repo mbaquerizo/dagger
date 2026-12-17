@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/mbaquerizo/dagger/internal/auth"
+	"github.com/mbaquerizo/dagger/internal/httpapi"
 )
 
 func NewGetIssueHandler(pool poolIface) http.HandlerFunc {
@@ -251,4 +252,69 @@ func NewUpdateIssueHandler(pool poolIface) http.HandlerFunc {
 			return
 		}
 	}
+}
+
+// NewGetIssueJSONHandler serves GET /api/v1/issues/{displayId} as JSON. The
+// agent markdown endpoint stays at /api/v1/agent/issues/{displayId}.
+func NewGetIssueJSONHandler(pool poolIface) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		workspaceID, ok := auth.WorkspaceIDFromContext(r.Context())
+
+		if !ok {
+			httpapi.WriteError(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+
+		requestedProjectID, err := httpapi.ParseProjectID(r)
+
+		if err != nil {
+			httpapi.WriteParamError(w, err)
+			return
+		}
+
+		projectID, err := httpapi.ResolveProjectScope(r.Context(), pool, workspaceID, authProjectID(r), requestedProjectID)
+
+		if err != nil {
+			httpapi.WriteParamError(w, err)
+			return
+		}
+
+		displayID := chi.URLParam(r, "displayId")
+
+		if displayID == "" {
+			httpapi.WriteError(w, http.StatusBadRequest, "invalid_display_id")
+			return
+		}
+
+		issue, err := GetIssueJSON(r.Context(), pool, displayID, workspaceID, projectID)
+
+		if err != nil {
+			if errors.Is(err, ErrIssueNotFound) {
+				httpapi.WriteError(w, http.StatusNotFound, "not_found")
+				return
+			}
+
+			if errors.Is(err, ErrProjectIDMismatch) {
+				httpapi.WriteError(w, http.StatusForbidden, "forbidden")
+				return
+			}
+
+			httpapi.WriteError(w, http.StatusInternalServerError, "internal_error")
+			return
+		}
+
+		httpapi.WriteJSON(w, http.StatusOK, issue)
+	}
+}
+
+// authProjectID returns the project already in context, if any. A project-scoped
+// API key sets it; a human request does not.
+func authProjectID(r *http.Request) *int {
+	projectID, ok := auth.ProjectIDFromContext(r.Context())
+
+	if !ok {
+		return nil
+	}
+
+	return &projectID
 }

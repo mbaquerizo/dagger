@@ -274,3 +274,71 @@ func TestRouter_AgentRouteRejectsJWT(t *testing.T) {
 		t.Errorf("unexpected database calls: %v", err)
 	}
 }
+
+func TestRouter_APIKeyReachesSharedDocsList(t *testing.T) {
+	pool := newTestPool(t)
+	jwks := newTestJWKS(t)
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL)
+
+	pool.ExpectQuery(`SELECT id, workspace_id, project_id`).
+		WithArgs(pgxmock.AnyArg()).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "workspace_id", "project_id"}).
+			AddRow(1, 5, nil))
+	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.status, p\.display_id`).
+		WithArgs(5, nil, 50, 0).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "display_id", "type", "title", "status", "parent_display_id", "project_id", "created_at"}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/docs", nil)
+	req.Header.Set("Authorization", "Bearer dgr_test")
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	if body := strings.TrimSpace(rec.Body.String()); body != "[]" {
+		t.Errorf("expected body [], got %q", body)
+	}
+
+	if err := pool.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}
+
+func TestRouter_JWTReachesSharedDocsList(t *testing.T) {
+	pool := newTestPool(t)
+	jwks := newTestJWKS(t)
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL)
+
+	pool.ExpectQuery(`SELECT id FROM users WHERE supabase_id = \$1`).
+		WithArgs(testSupabaseID).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(7))
+	pool.ExpectQuery(`SELECT workspace_id FROM workspace_members WHERE user_id = \$1 AND workspace_id = \$2`).
+		WithArgs(7, 21).
+		WillReturnRows(pgxmock.NewRows([]string{"workspace_id"}).AddRow(21))
+	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.status, p\.display_id`).
+		WithArgs(21, nil, 50, 0).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "display_id", "type", "title", "status", "parent_display_id", "project_id", "created_at"}).
+			AddRow(1, "MFP-1", "adr", "ADR", "approved", nil, 30, time.Now()))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/docs", nil)
+	req.Header.Set("Authorization", "Bearer "+jwks.token(t))
+	req.Header.Set("X-Workspace-ID", "21")
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	if !strings.Contains(rec.Body.String(), "MFP-1") {
+		t.Errorf("expected doc in response, got %s", rec.Body.String())
+	}
+
+	if err := pool.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}
