@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -14,6 +15,7 @@ func TestRouter_CORSAllowedPreflightSkipsAuth(t *testing.T) {
 	req := httptest.NewRequest(http.MethodOptions, "/api/v1/issues", nil)
 	req.Header.Set("Origin", testAllowedOrigin)
 	req.Header.Set("Access-Control-Request-Method", http.MethodGet)
+	req.Header.Set("Access-Control-Request-Headers", "authorization")
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
@@ -24,6 +26,15 @@ func TestRouter_CORSAllowedPreflightSkipsAuth(t *testing.T) {
 
 	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != testAllowedOrigin {
 		t.Errorf("expected Access-Control-Allow-Origin %q, got %q", testAllowedOrigin, got)
+	}
+
+	allowHeaders := rec.Header().Get("Access-Control-Allow-Headers")
+	if !strings.Contains(allowHeaders, "Authorization") {
+		t.Errorf("expected Access-Control-Allow-Headers to contain Authorization, got %q", allowHeaders)
+	}
+
+	if got := rec.Header().Get("Access-Control-Allow-Methods"); got == "" {
+		t.Error("expected Access-Control-Allow-Methods to be present")
 	}
 
 	if got := rec.Header().Get("Access-Control-Allow-Credentials"); got != "" {
@@ -60,6 +71,10 @@ func TestRouter_CORSDisallowedOriginGets403(t *testing.T) {
 
 			if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
 				t.Errorf("expected no Access-Control-Allow-Origin, got %q", got)
+			}
+
+			if got := rec.Header().Get("X-Request-ID"); got == "" {
+				t.Error("expected X-Request-ID on CORS 403 response")
 			}
 		})
 	}
