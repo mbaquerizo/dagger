@@ -54,11 +54,13 @@ func NewMiddleware(q keyQuerier) func(http.Handler) http.Handler {
 					return
 				}
 
+				// Coupling to httpx: attach the DB error to the request log record.
 				httpx.SetLogError(ctx, err)
 				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 				return
 			}
 
+			// Coupling to httpx: enrich the httpx logger with the API key identity.
 			httpx.SetLogKeyID(ctx, keyID)
 			ctx = WithKeyID(ctx, keyID)
 			ctx = WithWorkspaceID(ctx, workspaceID)

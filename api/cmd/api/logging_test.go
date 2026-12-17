@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -144,6 +145,52 @@ func TestRouter_LogsAPIKeyRequestWithKeyID(t *testing.T) {
 
 	if entry["status"] != float64(http.StatusOK) {
 		t.Errorf("expected status 200, got %v", entry["status"])
+	}
+}
+
+func TestRouter_ProjectDBErrorLogsError(t *testing.T) {
+	pool := newTestPool(t)
+	jwks := newTestJWKS(t)
+	logger, buf := newLogCapture()
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, logger)
+
+	pool.ExpectQuery(`SELECT id FROM users WHERE supabase_id = \$1`).
+		WithArgs(testSupabaseID).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(7))
+	pool.ExpectQuery(`SELECT workspace_id FROM workspace_members WHERE user_id = \$1 AND workspace_id = \$2`).
+		WithArgs(7, 21).
+		WillReturnRows(pgxmock.NewRows([]string{"workspace_id"}).AddRow(21))
+	pool.ExpectQuery(`SELECT id FROM projects WHERE workspace_id = \$1 AND slug = \$2`).
+		WithArgs(21, "my-first-project").
+		WillReturnError(errors.New("project lookup failed"))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/projects/my-first-project/issues", nil)
+	req.Header.Set("Authorization", "Bearer "+jwks.token(t))
+	req.Header.Set("X-Workspace-ID", "21")
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	entry := decodeSingleLog(t, buf)
+
+	if entry["level"] != "ERROR" {
+		t.Errorf("expected ERROR level, got %v", entry["level"])
+	}
+
+	if entry["status"] != float64(http.StatusInternalServerError) {
+		t.Errorf("expected status 500, got %v", entry["status"])
+	}
+
+	if entry["error"] != "project lookup failed" {
+		t.Errorf("expected recorded error, got %v", entry["error"])
+	}
+
+	if entry["user_id"] != float64(7) {
+		t.Errorf("expected user_id 7, got %v", entry["user_id"])
 	}
 }
 
