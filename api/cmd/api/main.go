@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 
@@ -56,19 +57,23 @@ func main() {
 
 	defer pool.Close()
 
-	r := newRouter(pool, baseURL, supabaseURL)
+	logger := httpx.NewLoggerFromEnv()
+
+	r := newRouter(pool, baseURL, supabaseURL, logger)
 
 	log.Println("server starting on :8080")
 
 	http.ListenAndServe(":8080", r)
 }
 
-func newRouter(pool routerPool, baseURL, supabaseURL string) http.Handler {
+func newRouter(pool routerPool, baseURL, supabaseURL string, logger *slog.Logger) http.Handler {
 	r := chi.NewRouter()
 
 	// Must stay first: it covers /healthz, and logging (DGR-41) registered
 	// before it would miss the request ID.
 	r.Use(httpx.RequestID())
+	// Before auth so /healthz and 401 responses are logged too.
+	r.Use(httpx.Logging(logger))
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

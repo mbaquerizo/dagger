@@ -64,6 +64,9 @@ npm run build          # static output in dist/
 - `NewRequireUser` (read-only) injects `user_id` + `workspace_id`, honouring an
   optional `X-Workspace-ID` header; `NewRequireProject` adds `project_id` by
   resolving `{projectSlug}` inside that workspace.
+- `LOG_LEVEL` sets the structured JSON log level (`debug`, `info`, `warn`,
+  `error`; default `info`; invalid values fall back to `info`). Each request is
+  logged once through `httpx.Logging` after the response is written.
 - Migrations live in `db/migrations`, run in filename order, and are recorded in
   `schema_migrations`. Never edit an applied migration; add a new numbered file.
 - Reference data (relations, issue types) is seeded via migrations and mirrored
