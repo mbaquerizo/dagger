@@ -1,15 +1,18 @@
 package issues
 
+import "time"
+
 type Issue struct {
-	ID          int
-	DisplayID   string
-	TypeName    string
-	Title       string
-	Body        *string
-	Status      string
-	ParentID    *int
-	ProjectID   int
-	WorkspaceID int
+	ID          int       `json:"id"`
+	DisplayID   string    `json:"displayId"`
+	TypeName    string    `json:"type"`
+	Title       string    `json:"title"`
+	Body        *string   `json:"body"`
+	Status      string    `json:"status"`
+	ParentID    *int      `json:"parentId,omitempty"`
+	ProjectID   int       `json:"projectId"`
+	WorkspaceID int       `json:"workspaceId"`
+	CreatedAt   time.Time `json:"createdAt"`
 }
 
 type LinkedDoc struct {

@@ -16,6 +16,7 @@ import (
 	"github.com/mbaquerizo/dagger/internal/issues"
 	"github.com/mbaquerizo/dagger/internal/mcp"
 	"github.com/mbaquerizo/dagger/internal/publish"
+	"github.com/mbaquerizo/dagger/internal/search"
 	"github.com/mbaquerizo/dagger/internal/session"
 )
 
@@ -92,6 +93,18 @@ func newRouter(pool routerPool, baseURL, supabaseURL string) http.Handler {
 		r.Patch("/api/v1/issues/{displayId}", issues.NewUpdateIssueHandler(pool))
 
 		r.Post("/api/v1/issues/relations", issues.NewAddIssueRelationHandler(pool))
+	})
+
+	// Read routes shared by agents (dgr_ API keys) and humans (Supabase JWT).
+	// Each path is registered exactly once: chi shares one routing tree across
+	// groups and silently overwrites a duplicate method+pattern registration.
+	r.Group(func(r chi.Router) {
+		r.Use(auth.RequireAPIKeyOrUser(pool, supabaseURL))
+
+		r.Get("/api/v1/docs", docs.NewListDocsHandler(pool))
+		r.Get("/api/v1/docs/{displayId}", docs.NewGetDocJSONHandler(pool))
+		r.Get("/api/v1/issues/{displayId}", issues.NewGetIssueJSONHandler(pool))
+		r.Get("/api/v1/search", search.NewSearchHandler(pool))
 	})
 
 	jwtMiddleware := auth.NewJWTMiddleware(supabaseURL)

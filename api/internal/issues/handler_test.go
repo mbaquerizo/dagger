@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -836,5 +837,200 @@ func TestHandler_AddIssueRelation_NoWorkspace(t *testing.T) {
 
 	if w.Code != http.StatusUnauthorized {
 		t.Errorf("expected 401, got %d", w.Code)
+	}
+}
+
+var issueDetailColumns = []string{
+	"id", "display_id", "type_name", "title", "body", "status",
+	"parent_id", "project_id", "workspace_id", "created_at",
+}
+
+const issueDetailQueryPattern = `SELECT i\.id, i\.display_id, it\.name, i\.title, i\.body, i\.status, i\.parent_id, i\.project_id, i\.workspace_id, i\.created_at`
+
+func newIssuesReadPool(t *testing.T) pgxmock.PgxPoolIface {
+	t.Helper()
+
+	mockPool, err := pgxmock.NewPool()
+
+	if err != nil {
+		t.Fatalf("failed to create mock pool: %v", err)
+	}
+
+	t.Cleanup(func() { mockPool.Close() })
+
+	return mockPool
+}
+
+func issueJSONRequest(target string, workspaceID int, displayID string) *http.Request {
+	r := httptest.NewRequest(http.MethodGet, target, nil)
+	r = r.WithContext(auth.WithWorkspaceID(r.Context(), workspaceID))
+
+	chiCtx := chi.NewRouteContext()
+	chiCtx.URLParams.Add("displayId", displayID)
+	r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, chiCtx))
+
+	return r
+}
+
+func TestHandler_GetIssueJSON_Success(t *testing.T) {
+	pool := newIssuesReadPool(t)
+
+	body := "Issue description"
+	created := time.Date(2026, 2, 10, 8, 15, 0, 0, time.UTC)
+
+	pool.ExpectQuery(issueDetailQueryPattern).
+		WithArgs("DGR-42", 1).
+		WillReturnRows(pgxmock.NewRows(issueDetailColumns).
+			AddRow(42, "DGR-42", "story", "Test Issue", &body, "in-progress", nil, 1, 1, created))
+
+	w := httptest.NewRecorder()
+	NewGetIssueJSONHandler(pool)(w, issueJSONRequest("/api/v1/issues/DGR-42", 1, "DGR-42"))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
+		t.Errorf("expected Content-Type application/json, got %s", ct)
+	}
+
+	raw := w.Body.String()
+
+	if strings.Contains(raw, "---") {
+		t.Errorf("expected JSON, not markdown frontmatter, got %s", raw)
+	}
+
+	var issue Issue
+
+	if err := json.Unmarshal(w.Body.Bytes(), &issue); err != nil {
+		t.Fatalf("decoding response: %v", err)
+	}
+
+	if issue.ID != 42 || issue.DisplayID != "DGR-42" {
+		t.Errorf("unexpected issue identity: %+v", issue)
+	}
+
+	if issue.TypeName != "story" {
+		t.Errorf("expected type story from issue_types join, got %q", issue.TypeName)
+	}
+
+	if issue.Body == nil || *issue.Body != body {
+		t.Errorf("expected body %q, got %v", body, issue.Body)
+	}
+
+	if issue.ParentID != nil {
+		t.Errorf("expected nil parentId, got %v", *issue.ParentID)
+	}
+
+	if issue.ProjectID != 1 || issue.WorkspaceID != 1 {
+		t.Errorf("unexpected scope ids: project %d workspace %d", issue.ProjectID, issue.WorkspaceID)
+	}
+
+	if !issue.CreatedAt.Equal(created) {
+		t.Errorf("expected createdAt %v, got %v", created, issue.CreatedAt)
+	}
+
+	if err := pool.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}
+
+func TestHandler_GetIssueJSON_NotFound(t *testing.T) {
+	pool := newIssuesReadPool(t)
+
+	pool.ExpectQuery(issueDetailQueryPattern).
+		WithArgs("DGR-999", 1).
+		WillReturnRows(pgxmock.NewRows(issueDetailColumns))
+
+	w := httptest.NewRecorder()
+	NewGetIssueJSONHandler(pool)(w, issueJSONRequest("/api/v1/issues/DGR-999", 1, "DGR-999"))
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d: %s", w.Code, w.Body.String())
+	}
+
+	if body := strings.TrimSpace(w.Body.String()); body != `{"error":"not_found"}` {
+		t.Errorf("expected not_found error, got %s", body)
+	}
+
+	if err := pool.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}
+
+func TestHandler_GetIssueJSON_ProjectMismatchForbidden(t *testing.T) {
+	pool := newIssuesReadPool(t)
+
+	created := time.Date(2026, 2, 10, 8, 15, 0, 0, time.UTC)
+
+	pool.ExpectQuery(issueDetailQueryPattern).
+		WithArgs("DGR-42", 1).
+		WillReturnRows(pgxmock.NewRows(issueDetailColumns).
+			AddRow(42, "DGR-42", "story", "Test Issue", nil, "open", nil, 1, 1, created))
+
+	r := issueJSONRequest("/api/v1/issues/DGR-42", 1, "DGR-42")
+	r = r.WithContext(auth.WithProjectID(r.Context(), 2))
+
+	w := httptest.NewRecorder()
+	NewGetIssueJSONHandler(pool)(w, r)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403, got %d: %s", w.Code, w.Body.String())
+	}
+
+	if body := strings.TrimSpace(w.Body.String()); body != `{"error":"forbidden"}` {
+		t.Errorf("expected forbidden error, got %s", body)
+	}
+
+	if err := pool.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}
+
+func TestHandler_GetIssueJSON_ForeignProjectForbidden(t *testing.T) {
+	pool := newIssuesReadPool(t)
+
+	pool.ExpectQuery(`SELECT EXISTS \(SELECT 1 FROM projects WHERE id = \$1 AND workspace_id = \$2\)`).
+		WithArgs(9, 1).
+		WillReturnRows(pgxmock.NewRows([]string{"exists"}).AddRow(false))
+
+	w := httptest.NewRecorder()
+	NewGetIssueJSONHandler(pool)(w, issueJSONRequest("/api/v1/issues/DGR-42?project_id=9", 1, "DGR-42"))
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403, got %d: %s", w.Code, w.Body.String())
+	}
+
+	if body := strings.TrimSpace(w.Body.String()); body != `{"error":"forbidden"}` {
+		t.Errorf("expected forbidden error, got %s", body)
+	}
+
+	if err := pool.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}
+
+func TestHandler_GetIssueJSON_NoWorkspace(t *testing.T) {
+	pool := newIssuesReadPool(t)
+
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/issues/DGR-42", nil)
+
+	chiCtx := chi.NewRouteContext()
+	chiCtx.URLParams.Add("displayId", "DGR-42")
+	r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, chiCtx))
+
+	w := httptest.NewRecorder()
+	NewGetIssueJSONHandler(pool)(w, r)
+
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", w.Code)
+	}
+
+	if body := strings.TrimSpace(w.Body.String()); body != `{"error":"unauthorized"}` {
+		t.Errorf("expected unauthorized error, got %s", body)
+	}
+
+	if err := pool.ExpectationsWereMet(); err != nil {
+		t.Errorf("unexpected database calls: %v", err)
 	}
 }
