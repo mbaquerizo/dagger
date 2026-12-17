@@ -1,8 +1,10 @@
 package httpx
 
 import (
+	"log/slog"
 	"net/http"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -21,10 +23,18 @@ const (
 // without an Origin header still pass through untouched, while any request that
 // carries an Origin receives 403. /healthz is exempt and always passes through.
 func CORS(allowedOrigin string) func(http.Handler) http.Handler {
+	rawOrigin := allowedOrigin
 	allowedOrigin = strings.TrimSpace(allowedOrigin)
 
 	if allowedOrigin == "*" {
 		allowedOrigin = ""
+	}
+
+	if rawOrigin != "" && (strings.Contains(rawOrigin, ",") ||
+		strings.IndexFunc(rawOrigin, unicode.IsSpace) >= 0 ||
+		strings.HasSuffix(allowedOrigin, "/")) {
+		slog.Default().Warn("invalid ALLOWED_ORIGIN configuration: expected a single exact origin without whitespace, commas, or a trailing slash",
+			"allowed_origin", rawOrigin)
 	}
 
 	return func(next http.Handler) http.Handler {
@@ -34,7 +44,7 @@ func CORS(allowedOrigin string) func(http.Handler) http.Handler {
 				return
 			}
 
-			w.Header().Set("Vary", "Origin")
+			addVaryOrigin(w.Header())
 
 			origin := r.Header.Get("Origin")
 
@@ -64,4 +74,19 @@ func CORS(allowedOrigin string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// addVaryOrigin appends Origin to Vary only when no existing comma-separated
+// token already names it, so other Vary values are preserved and repeated
+// middleware mounts are idempotent.
+func addVaryOrigin(h http.Header) {
+	for _, value := range h.Values("Vary") {
+		for _, part := range strings.Split(value, ",") {
+			if strings.EqualFold(strings.TrimSpace(part), "Origin") {
+				return
+			}
+		}
+	}
+
+	h.Add("Vary", "Origin")
 }
