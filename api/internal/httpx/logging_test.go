@@ -85,8 +85,8 @@ func TestLogging_LogsJSONFields(t *testing.T) {
 		t.Errorf("expected status 201, got %v", entry["status"])
 	}
 
-	if _, ok := entry["latency_ms"].(float64); !ok {
-		t.Errorf("expected numeric latency_ms, got %v", entry["latency_ms"])
+	if latency, ok := entry["latency_ms"].(float64); !ok || latency < 0 {
+		t.Errorf("expected non-negative numeric latency_ms, got %v", entry["latency_ms"])
 	}
 
 	if entry["user_id"] != float64(42) {
@@ -123,6 +123,131 @@ func TestLogging_OmitsUnknownFieldsAndDefaultsStatusTo200(t *testing.T) {
 		if _, ok := entry[key]; ok {
 			t.Errorf("expected %s to be omitted, got %v", key, entry[key])
 		}
+	}
+}
+
+func TestLogging_Records204Status(t *testing.T) {
+	var buf bytes.Buffer
+
+	logger := newTestLogger(&buf)
+	handler := RequestID()(Logging(logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})))
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/v1/things/1", nil))
+
+	if rec.Code != http.StatusNoContent {
+		t.Errorf("expected response status 204, got %d", rec.Code)
+	}
+
+	entry := decodeLogLine(t, &buf)
+
+	if entry["status"] != float64(http.StatusNoContent) {
+		t.Errorf("expected logged status 204, got %v", entry["status"])
+	}
+
+	if entry["level"] != "INFO" {
+		t.Errorf("expected INFO level, got %v", entry["level"])
+	}
+}
+
+func TestLogging_Implicit200WithNoWrite(t *testing.T) {
+	var buf bytes.Buffer
+
+	logger := newTestLogger(&buf)
+	handler := RequestID()(Logging(logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	})))
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/empty", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Errorf("expected response status 200, got %d", rec.Code)
+	}
+
+	entry := decodeLogLine(t, &buf)
+
+	if entry["status"] != float64(http.StatusOK) {
+		t.Errorf("expected logged status 200, got %v", entry["status"])
+	}
+}
+
+func TestLogging_PanicStillLogsLine(t *testing.T) {
+	var buf bytes.Buffer
+
+	logger := newTestLogger(&buf)
+	handler := RequestID()(Logging(logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		panic("boom")
+	})))
+
+	func() {
+		defer func() {
+			if got := recover(); got != "boom" {
+				t.Fatalf("expected panic to propagate, got %v", got)
+			}
+		}()
+
+		handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/panic", nil))
+	}()
+
+	entry := decodeLogLine(t, &buf)
+
+	if entry["level"] != "ERROR" {
+		t.Errorf("expected ERROR level, got %v", entry["level"])
+	}
+
+	if entry["status"] != float64(http.StatusInternalServerError) {
+		t.Errorf("expected status 500, got %v", entry["status"])
+	}
+
+	if errMsg, _ := entry["error"].(string); !strings.Contains(errMsg, "boom") {
+		t.Errorf("expected panic error, got %v", entry["error"])
+	}
+}
+
+type recordingStatusWriter struct {
+	header http.Header
+	codes  []int
+	body   bytes.Buffer
+}
+
+func newRecordingStatusWriter() *recordingStatusWriter {
+	return &recordingStatusWriter{header: make(http.Header)}
+}
+
+func (w *recordingStatusWriter) Header() http.Header {
+	return w.header
+}
+
+func (w *recordingStatusWriter) WriteHeader(status int) {
+	w.codes = append(w.codes, status)
+}
+
+func (w *recordingStatusWriter) Write(b []byte) (int, error) {
+	return w.body.Write(b)
+}
+
+func TestLogging_EarlyHintsDoesNotLatchStatus(t *testing.T) {
+	var buf bytes.Buffer
+
+	logger := newTestLogger(&buf)
+	handler := RequestID()(Logging(logger)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusEarlyHints)
+		w.WriteHeader(http.StatusCreated)
+	})))
+
+	rec := newRecordingStatusWriter()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/resource", nil))
+
+	if len(rec.codes) != 2 || rec.codes[0] != http.StatusEarlyHints || rec.codes[1] != http.StatusCreated {
+		t.Errorf("expected underlying 103 then 201, got %v", rec.codes)
+	}
+
+	entry := decodeLogLine(t, &buf)
+
+	if entry["status"] != float64(http.StatusCreated) {
+		t.Errorf("expected final logged status 201, got %v", entry["status"])
 	}
 }
 

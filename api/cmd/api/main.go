@@ -66,13 +66,7 @@ func main() {
 	http.ListenAndServe(":8080", r)
 }
 
-func newRouter(pool routerPool, baseURL, supabaseURL string, loggers ...*slog.Logger) http.Handler {
-	logger := slog.Default()
-
-	if len(loggers) > 0 && loggers[0] != nil {
-		logger = loggers[0]
-	}
-
+func newRouter(pool routerPool, baseURL, supabaseURL string, logger *slog.Logger) http.Handler {
 	r := chi.NewRouter()
 
 	// Must stay first: it covers /healthz, and logging (DGR-41) registered

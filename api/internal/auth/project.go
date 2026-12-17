@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/mbaquerizo/dagger/internal/httpx"
 )
 
 // NewRequireProject resolves {projectSlug} within the caller's workspace and
@@ -43,6 +44,8 @@ func NewRequireProject(q rowQuerier) func(http.Handler) http.Handler {
 					return
 				}
 
+				// Coupling to httpx: attach the DB error to the request log record.
+				httpx.SetLogError(r.Context(), err)
 				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 				return
 			}

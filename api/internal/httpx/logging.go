@@ -3,6 +3,7 @@ package httpx
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -19,6 +20,7 @@ const keyLogRecord contextKey = "log_record"
 // in the context because auth middleware chains r.WithContext: derived contexts
 // do not propagate values back up to the outer logging middleware, but they do
 // retain the pointer, so writes made here are visible after ServeHTTP returns.
+// Access is single-goroutine per request; the mutex is defensive.
 type requestLog struct {
 	mu        sync.Mutex
 	userID    int
@@ -136,10 +138,6 @@ func parseLogLevel(raw string) slog.Level {
 // 5xx responses log at error and include error only when SetLogError recorded
 // one.
 func Logging(logger *slog.Logger) func(http.Handler) http.Handler {
-	if logger == nil {
-		logger = slog.Default()
-	}
-
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
@@ -149,38 +147,56 @@ func Logging(logger *slog.Logger) func(http.Handler) http.Handler {
 			requestID, _ := RequestIDFromContext(ctx)
 			sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 
+			defer func() {
+				p := recover()
+
+				if p != nil {
+					if !rec.snapshot().hasError {
+						rec.setError(fmt.Errorf("panic: %v", p))
+					}
+
+					if !sw.wroteHeader {
+						sw.status = http.StatusInternalServerError
+					}
+				}
+
+				fields := rec.snapshot()
+
+				level := slog.LevelInfo
+
+				if sw.status >= http.StatusInternalServerError || p != nil {
+					level = slog.LevelError
+				}
+
+				attrs := make([]slog.Attr, 0, 8)
+				attrs = append(attrs,
+					slog.String("request_id", requestID),
+					slog.String("method", r.Method),
+					slog.String("path", r.URL.Path),
+					slog.Int("status", sw.status),
+					slog.Int64("latency_ms", time.Since(start).Milliseconds()),
+				)
+
+				if fields.hasUserID {
+					attrs = append(attrs, slog.Int("user_id", fields.userID))
+				}
+
+				if fields.hasKeyID {
+					attrs = append(attrs, slog.Int("key_id", fields.keyID))
+				}
+
+				if fields.hasError {
+					attrs = append(attrs, slog.String("error", fields.errMsg))
+				}
+
+				logger.LogAttrs(r.Context(), level, "http request", attrs...)
+
+				if p != nil {
+					panic(p)
+				}
+			}()
+
 			next.ServeHTTP(sw, r.WithContext(ctx))
-
-			fields := rec.snapshot()
-
-			level := slog.LevelInfo
-
-			if sw.status >= http.StatusInternalServerError {
-				level = slog.LevelError
-			}
-
-			attrs := make([]slog.Attr, 0, 8)
-			attrs = append(attrs,
-				slog.String("request_id", requestID),
-				slog.String("method", r.Method),
-				slog.String("path", r.URL.Path),
-				slog.Int("status", sw.status),
-				slog.Int64("latency_ms", time.Since(start).Milliseconds()),
-			)
-
-			if fields.hasUserID {
-				attrs = append(attrs, slog.Int("user_id", fields.userID))
-			}
-
-			if fields.hasKeyID {
-				attrs = append(attrs, slog.Int("key_id", fields.keyID))
-			}
-
-			if fields.hasError {
-				attrs = append(attrs, slog.String("error", fields.errMsg))
-			}
-
-			logger.LogAttrs(r.Context(), level, "http request", attrs...)
 		})
 	}
 }
@@ -196,6 +212,11 @@ type statusWriter struct {
 
 func (w *statusWriter) WriteHeader(status int) {
 	if w.wroteHeader {
+		return
+	}
+
+	if status < 200 {
+		w.ResponseWriter.WriteHeader(status)
 		return
 	}
 
