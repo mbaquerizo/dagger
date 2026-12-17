@@ -18,7 +18,10 @@ import (
 	"github.com/pashagolub/pgxmock/v5"
 )
 
-const testSupabaseID = "11111111-1111-1111-1111-111111111111"
+const (
+	testSupabaseID    = "11111111-1111-1111-1111-111111111111"
+	testAllowedOrigin = "https://app.dagger-ai.com"
+)
 
 type testJWKS struct {
 	server *httptest.Server
@@ -115,7 +118,7 @@ func newTestPool(t *testing.T) pgxmock.PgxPoolIface {
 func TestRouter_HealthzRequiresNoAuth(t *testing.T) {
 	pool := newTestPool(t)
 	jwks := newTestJWKS(t)
-	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, newDiscardLogger())
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, testAllowedOrigin, newDiscardLogger())
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
@@ -128,7 +131,7 @@ func TestRouter_HealthzRequiresNoAuth(t *testing.T) {
 func TestRouter_HealthzSetsRequestID(t *testing.T) {
 	pool := newTestPool(t)
 	jwks := newTestJWKS(t)
-	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, newDiscardLogger())
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, testAllowedOrigin, newDiscardLogger())
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
@@ -141,7 +144,7 @@ func TestRouter_HealthzSetsRequestID(t *testing.T) {
 func TestRouter_PropagatesIncomingRequestID(t *testing.T) {
 	pool := newTestPool(t)
 	jwks := newTestJWKS(t)
-	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, newDiscardLogger())
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, testAllowedOrigin, newDiscardLogger())
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/issues", nil)
 	req.Header.Set("X-Request-ID", "upstream-trace-1")
@@ -157,7 +160,7 @@ func TestRouter_PropagatesIncomingRequestID(t *testing.T) {
 func TestRouter_JWTReachesListIssuesWithProjectScope(t *testing.T) {
 	pool := newTestPool(t)
 	jwks := newTestJWKS(t)
-	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, newDiscardLogger())
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, testAllowedOrigin, newDiscardLogger())
 
 	pool.ExpectQuery(`SELECT id FROM users WHERE supabase_id = \$1`).
 		WithArgs(testSupabaseID).
@@ -196,7 +199,7 @@ func TestRouter_JWTReachesListIssuesWithProjectScope(t *testing.T) {
 func TestRouter_CrossWorkspaceProjectReturns404(t *testing.T) {
 	pool := newTestPool(t)
 	jwks := newTestJWKS(t)
-	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, newDiscardLogger())
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, testAllowedOrigin, newDiscardLogger())
 
 	pool.ExpectQuery(`SELECT id FROM users WHERE supabase_id = \$1`).
 		WithArgs(testSupabaseID).
@@ -227,7 +230,7 @@ func TestRouter_CrossWorkspaceProjectReturns404(t *testing.T) {
 func TestRouter_MeUnprovisionedReturns404WithoutWrites(t *testing.T) {
 	pool := newTestPool(t)
 	jwks := newTestJWKS(t)
-	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, newDiscardLogger())
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, testAllowedOrigin, newDiscardLogger())
 
 	pool.ExpectQuery(`SELECT id FROM users WHERE supabase_id = \$1`).
 		WithArgs(testSupabaseID).
@@ -255,7 +258,7 @@ func TestRouter_MeUnprovisionedReturns404WithoutWrites(t *testing.T) {
 func TestRouter_AgentRouteRejectsJWT(t *testing.T) {
 	pool := newTestPool(t)
 	jwks := newTestJWKS(t)
-	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, newDiscardLogger())
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, testAllowedOrigin, newDiscardLogger())
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/issues", nil)
 	req.Header.Set("Authorization", "Bearer "+jwks.token(t))

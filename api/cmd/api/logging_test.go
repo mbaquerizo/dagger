@@ -45,7 +45,7 @@ func TestRouter_HealthzLogsRequest(t *testing.T) {
 	pool := newTestPool(t)
 	jwks := newTestJWKS(t)
 	logger, buf := newLogCapture()
-	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, logger)
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, testAllowedOrigin, logger)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
@@ -69,7 +69,7 @@ func TestRouter_LogsJWTRequestWithUserID(t *testing.T) {
 	pool := newTestPool(t)
 	jwks := newTestJWKS(t)
 	logger, buf := newLogCapture()
-	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, logger)
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, testAllowedOrigin, logger)
 
 	pool.ExpectQuery(`SELECT id FROM users WHERE supabase_id = \$1`).
 		WithArgs(testSupabaseID).
@@ -114,7 +114,7 @@ func TestRouter_LogsAPIKeyRequestWithKeyID(t *testing.T) {
 	pool := newTestPool(t)
 	jwks := newTestJWKS(t)
 	logger, buf := newLogCapture()
-	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, logger)
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, testAllowedOrigin, logger)
 
 	pool.ExpectQuery(`SELECT id, workspace_id, project_id`).
 		WithArgs(pgxmock.AnyArg()).
@@ -152,7 +152,7 @@ func TestRouter_ProjectDBErrorLogsError(t *testing.T) {
 	pool := newTestPool(t)
 	jwks := newTestJWKS(t)
 	logger, buf := newLogCapture()
-	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, logger)
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, testAllowedOrigin, logger)
 
 	pool.ExpectQuery(`SELECT id FROM users WHERE supabase_id = \$1`).
 		WithArgs(testSupabaseID).
@@ -198,7 +198,7 @@ func TestRouter_UnauthorizedLogsWithoutIdentity(t *testing.T) {
 	pool := newTestPool(t)
 	jwks := newTestJWKS(t)
 	logger, buf := newLogCapture()
-	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, logger)
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, testAllowedOrigin, logger)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/issues", nil))
