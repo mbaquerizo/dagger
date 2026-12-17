@@ -151,3 +151,29 @@ func TestSearch_ProjectScopedArgs(t *testing.T) {
 		t.Errorf("unmet expectations: %v", err)
 	}
 }
+
+func TestSearch_NegativeLimitReturnsNoRows(t *testing.T) {
+	pool := newSearchPool(t)
+
+	pool.ExpectQuery(searchQueryPattern).
+		WithArgs("bug", 1, nil, 0, 0).
+		WillReturnRows(pgxmock.NewRows(searchColumns))
+
+	results, err := Search(context.Background(), pool, "bug", 1, nil, -5, 0)
+
+	if err != nil {
+		t.Fatalf("Search returned error: %v", err)
+	}
+
+	if results == nil {
+		t.Fatal("expected non-nil empty slice")
+	}
+
+	if len(results) != 0 {
+		t.Fatalf("expected no results, got %d", len(results))
+	}
+
+	if err := pool.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}

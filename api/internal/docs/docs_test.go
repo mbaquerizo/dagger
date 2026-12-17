@@ -191,7 +191,7 @@ func newDocsPool(t *testing.T) pgxmock.PgxPoolIface {
 func TestListDocs_EmptyReturnsNonNilSlice(t *testing.T) {
 	pool := newDocsPool(t)
 
-	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.status, p\.display_id`).
+	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.status, p\.display_id, d\.project_id, d\.created_at FROM docs d LEFT JOIN docs p ON p\.id = d\.parent_id AND p\.workspace_id = d\.workspace_id`).
 		WithArgs(1, nil, 50, 0).
 		WillReturnRows(pgxmock.NewRows(testDocListColumns))
 
@@ -217,7 +217,7 @@ func TestListDocs_EmptyReturnsNonNilSlice(t *testing.T) {
 func TestListDocs_ScanError(t *testing.T) {
 	pool := newDocsPool(t)
 
-	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.status, p\.display_id`).
+	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.status, p\.display_id, d\.project_id, d\.created_at FROM docs d LEFT JOIN docs p ON p\.id = d\.parent_id AND p\.workspace_id = d\.workspace_id`).
 		WithArgs(1, nil, 50, 0).
 		WillReturnRows(pgxmock.NewRows(testDocListColumns).
 			AddRow("not-an-int", "DGR-1", "adr", "Title", "proposed", nil, 1, time.Now()))
@@ -240,7 +240,7 @@ func TestListDocs_ScanError(t *testing.T) {
 func TestListDocs_QueryError(t *testing.T) {
 	pool := newDocsPool(t)
 
-	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.status, p\.display_id`).
+	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.status, p\.display_id, d\.project_id, d\.created_at FROM docs d LEFT JOIN docs p ON p\.id = d\.parent_id AND p\.workspace_id = d\.workspace_id`).
 		WithArgs(1, nil, 50, 0).
 		WillReturnError(errors.New("connection lost"))
 
@@ -262,7 +262,7 @@ func TestListDocs_QueryError(t *testing.T) {
 func TestListDocs_RowsError(t *testing.T) {
 	pool := newDocsPool(t)
 
-	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.status, p\.display_id`).
+	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.status, p\.display_id, d\.project_id, d\.created_at FROM docs d LEFT JOIN docs p ON p\.id = d\.parent_id AND p\.workspace_id = d\.workspace_id`).
 		WithArgs(1, nil, 50, 0).
 		WillReturnRows(pgxmock.NewRows(testDocListColumns).
 			AddRow(1, "DGR-1", "adr", "Title", "proposed", nil, 1, time.Now()).
@@ -288,7 +288,7 @@ func TestListDocs_ProjectScopedArgs(t *testing.T) {
 
 	created := time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
 
-	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.status, p\.display_id`).
+	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.status, p\.display_id, d\.project_id, d\.created_at FROM docs d LEFT JOIN docs p ON p\.id = d\.parent_id AND p\.workspace_id = d\.workspace_id`).
 		WithArgs(7, 5, 25, 10).
 		WillReturnRows(pgxmock.NewRows(testDocListColumns).
 			AddRow(2, "MFP-2", "adr", "Scoped", "approved", nil, 5, created))
@@ -313,7 +313,7 @@ func TestListDocs_ProjectScopedArgs(t *testing.T) {
 func TestGetDocJSON_CrossWorkspaceDisplayIDNotFound(t *testing.T) {
 	pool := newDocsPool(t)
 
-	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.body, d\.status, d\.project_id, d\.workspace_id, d\.parent_id, d\.created_at`).
+	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.body, d\.status, d\.project_id, d\.workspace_id, d\.parent_id, d\.created_at, p\.display_id, p\.project_id FROM docs d LEFT JOIN docs p ON p\.id = d\.parent_id AND p\.workspace_id = d\.workspace_id WHERE d\.display_id = \$1 AND d\.workspace_id = \$2`).
 		WithArgs("DGR-3", 1).
 		WillReturnRows(pgxmock.NewRows(testDocDetailColumns))
 
@@ -341,7 +341,7 @@ func TestGetDocJSON_ParentDisplayIDSameProjectScope(t *testing.T) {
 	parentDisplayID := "DGR-4"
 	parentProjectID := 5
 
-	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.body, d\.status, d\.project_id, d\.workspace_id, d\.parent_id, d\.created_at`).
+	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.body, d\.status, d\.project_id, d\.workspace_id, d\.parent_id, d\.created_at, p\.display_id, p\.project_id FROM docs d LEFT JOIN docs p ON p\.id = d\.parent_id AND p\.workspace_id = d\.workspace_id WHERE d\.display_id = \$1 AND d\.workspace_id = \$2`).
 		WithArgs("DGR-5", 1).
 		WillReturnRows(pgxmock.NewRows(testDocDetailColumns).
 			AddRow(5, "DGR-5", "adr", "Child", &body, "proposed", 5, 1, &parentID, created, &parentDisplayID, &parentProjectID))
@@ -383,7 +383,7 @@ func TestGetDocJSON_ParentDisplayIDOtherProjectOmitted(t *testing.T) {
 	parentDisplayID := "OTHER-4"
 	parentProjectID := 9
 
-	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.body, d\.status, d\.project_id, d\.workspace_id, d\.parent_id, d\.created_at`).
+	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.body, d\.status, d\.project_id, d\.workspace_id, d\.parent_id, d\.created_at, p\.display_id, p\.project_id FROM docs d LEFT JOIN docs p ON p\.id = d\.parent_id AND p\.workspace_id = d\.workspace_id WHERE d\.display_id = \$1 AND d\.workspace_id = \$2`).
 		WithArgs("DGR-5", 1).
 		WillReturnRows(pgxmock.NewRows(testDocDetailColumns).
 			AddRow(5, "DGR-5", "adr", "Child", nil, "proposed", 5, 1, &parentID, created, &parentDisplayID, &parentProjectID))
@@ -402,6 +402,32 @@ func TestGetDocJSON_ParentDisplayIDOtherProjectOmitted(t *testing.T) {
 
 	if doc.ParentDisplayID != nil {
 		t.Errorf("expected parentDisplayId omitted outside project scope, got %s", *doc.ParentDisplayID)
+	}
+
+	if err := pool.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}
+
+func TestListDocs_NegativeLimitReturnsNoRows(t *testing.T) {
+	pool := newDocsPool(t)
+
+	pool.ExpectQuery(docListQueryPattern).
+		WithArgs(1, nil, 0, 0).
+		WillReturnRows(pgxmock.NewRows(testDocListColumns))
+
+	docs, err := ListDocs(context.Background(), pool, 1, nil, -10, 0)
+
+	if err != nil {
+		t.Fatalf("ListDocs returned error: %v", err)
+	}
+
+	if docs == nil {
+		t.Fatal("expected non-nil empty slice")
+	}
+
+	if len(docs) != 0 {
+		t.Fatalf("expected no docs, got %d", len(docs))
 	}
 
 	if err := pool.ExpectationsWereMet(); err != nil {

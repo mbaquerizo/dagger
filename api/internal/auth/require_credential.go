@@ -7,28 +7,19 @@ import (
 
 // RequireAPIKeyOrUser authenticates a request with either credential type: a
 // dgr_ API key for agents, or a Supabase JWT plus workspace resolution for
-// humans. Routes that both may read must be registered once with this
-// middleware: chi shares one routing tree across groups and silently
-// overwrites a duplicate method+pattern, so the same path cannot live in two
-// groups.
-func RequireAPIKeyOrUser(pool rowQuerier, supabaseURL string) func(http.Handler) http.Handler {
-	return newRequireAPIKeyOrUser(
-		NewMiddleware(pool),
-		NewJWTMiddleware(supabaseURL),
-		NewRequireUser(pool),
-	)
-}
-
-// newRequireAPIKeyOrUser takes the credential-specific middlewares as
-// parameters so tests can stub both chains without a JWKS server or a database.
-func newRequireAPIKeyOrUser(
+// humans. Callers pass the same middleware instances the human-only groups
+// use, so the server keeps a single JWKS cache. Routes that both may read must
+// be registered once with this middleware: chi shares one routing tree across
+// groups and silently overwrites a duplicate method+pattern, so the same path
+// cannot live in two groups.
+func RequireAPIKeyOrUser(
 	apiKeyMiddleware func(http.Handler) http.Handler,
 	jwtMiddleware func(http.Handler) http.Handler,
-	requireUser func(http.Handler) http.Handler,
+	requireUserMiddleware func(http.Handler) http.Handler,
 ) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		apiKeyHandler := apiKeyMiddleware(next)
-		userHandler := jwtMiddleware(requireUser(next))
+		userHandler := jwtMiddleware(requireUserMiddleware(next))
 
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if hasAPIKeyCredential(r) {

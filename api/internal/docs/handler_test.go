@@ -474,8 +474,8 @@ var docDetailColumns = []string{
 	"parent_display_id", "parent_project_id",
 }
 
-const docListQueryPattern = `SELECT d\.id, d\.display_id, d\.type, d\.title, d\.status, p\.display_id`
-const docDetailQueryPattern = `SELECT d\.id, d\.display_id, d\.type, d\.title, d\.body, d\.status, d\.project_id, d\.workspace_id, d\.parent_id, d\.created_at`
+const docListQueryPattern = `SELECT d\.id, d\.display_id, d\.type, d\.title, d\.status, p\.display_id, d\.project_id, d\.created_at FROM docs d LEFT JOIN docs p ON p\.id = d\.parent_id AND p\.workspace_id = d\.workspace_id`
+const docDetailQueryPattern = `SELECT d\.id, d\.display_id, d\.type, d\.title, d\.body, d\.status, d\.project_id, d\.workspace_id, d\.parent_id, d\.created_at, p\.display_id, p\.project_id FROM docs d LEFT JOIN docs p ON p\.id = d\.parent_id AND p\.workspace_id = d\.workspace_id WHERE d\.display_id = \$1 AND d\.workspace_id = \$2`
 const projectScopeQueryPattern = `SELECT EXISTS \(SELECT 1 FROM projects WHERE id = \$1 AND workspace_id = \$2\)`
 
 func TestHandler_ListDocs_Empty(t *testing.T) {

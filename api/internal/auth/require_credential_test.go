@@ -33,7 +33,7 @@ func TestRequireAPIKeyOrUser_APIKeyDispatchesToKeyChain(t *testing.T) {
 	var calls []string
 	called := false
 
-	middleware := newRequireAPIKeyOrUser(
+	middleware := RequireAPIKeyOrUser(
 		stubMiddleware("key", &calls),
 		rejectingMiddleware("jwt", &calls),
 		stubMiddleware("user", &calls),
@@ -67,7 +67,7 @@ func TestRequireAPIKeyOrUser_JWTDispatchesToUserChain(t *testing.T) {
 	var calls []string
 	called := false
 
-	middleware := newRequireAPIKeyOrUser(
+	middleware := RequireAPIKeyOrUser(
 		rejectingMiddleware("key", &calls),
 		stubMiddleware("jwt", &calls),
 		stubMiddleware("user", &calls),
@@ -100,7 +100,7 @@ func TestRequireAPIKeyOrUser_JWTDispatchesToUserChain(t *testing.T) {
 func TestRequireAPIKeyOrUser_NoHeaderDispatchesToUserChain(t *testing.T) {
 	var calls []string
 
-	middleware := newRequireAPIKeyOrUser(
+	middleware := RequireAPIKeyOrUser(
 		stubMiddleware("key", &calls),
 		rejectingMiddleware("jwt", &calls),
 		stubMiddleware("user", &calls),
@@ -133,7 +133,7 @@ func TestRequireAPIKeyOrUser_RealAPIKeyChainRejectsUnknownKey(t *testing.T) {
 
 	var jwtCalled bool
 
-	middleware := newRequireAPIKeyOrUser(
+	middleware := RequireAPIKeyOrUser(
 		NewMiddleware(pool),
 		func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

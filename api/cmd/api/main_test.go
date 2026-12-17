@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,10 +20,13 @@ import (
 
 const testSupabaseID = "11111111-1111-1111-1111-111111111111"
 
+const docsListQueryPattern = `SELECT d\.id, d\.display_id, d\.type, d\.title, d\.status, p\.display_id, d\.project_id, d\.created_at FROM docs d LEFT JOIN docs p ON p\.id = d\.parent_id AND p\.workspace_id = d\.workspace_id`
+
 type testJWKS struct {
 	server *httptest.Server
 	key    *ecdsa.PrivateKey
 	kid    string
+	hits   atomic.Int32
 }
 
 func newTestJWKS(t *testing.T) *testJWKS {
@@ -50,11 +54,15 @@ func newTestJWKS(t *testing.T) *testJWKS {
 		}},
 	})
 
+	jwks := &testJWKS{key: key, kid: "test-key"}
+
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/auth/v1/.well-known/jwks.json" {
 			http.NotFound(w, r)
 			return
 		}
+
+		jwks.hits.Add(1)
 
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(body)
@@ -62,7 +70,9 @@ func newTestJWKS(t *testing.T) *testJWKS {
 
 	t.Cleanup(server.Close)
 
-	return &testJWKS{server: server, key: key, kid: "test-key"}
+	jwks.server = server
+
+	return jwks
 }
 
 func (j *testJWKS) token(t *testing.T) string {
@@ -247,7 +257,7 @@ func TestRouter_APIKeyReachesSharedDocsList(t *testing.T) {
 		WithArgs(pgxmock.AnyArg()).
 		WillReturnRows(pgxmock.NewRows([]string{"id", "workspace_id", "project_id"}).
 			AddRow(1, 5, nil))
-	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.status, p\.display_id`).
+	pool.ExpectQuery(docsListQueryPattern).
 		WithArgs(5, nil, 50, 0).
 		WillReturnRows(pgxmock.NewRows([]string{"id", "display_id", "type", "title", "status", "parent_display_id", "project_id", "created_at"}))
 
@@ -281,7 +291,7 @@ func TestRouter_JWTReachesSharedDocsList(t *testing.T) {
 	pool.ExpectQuery(`SELECT workspace_id FROM workspace_members WHERE user_id = \$1 AND workspace_id = \$2`).
 		WithArgs(7, 21).
 		WillReturnRows(pgxmock.NewRows([]string{"workspace_id"}).AddRow(21))
-	pool.ExpectQuery(`SELECT d\.id, d\.display_id, d\.type, d\.title, d\.status, p\.display_id`).
+	pool.ExpectQuery(docsListQueryPattern).
 		WithArgs(21, nil, 50, 0).
 		WillReturnRows(pgxmock.NewRows([]string{"id", "display_id", "type", "title", "status", "parent_display_id", "project_id", "created_at"}).
 			AddRow(1, "MFP-1", "adr", "ADR", "approved", nil, 30, time.Now()))
@@ -299,6 +309,69 @@ func TestRouter_JWTReachesSharedDocsList(t *testing.T) {
 
 	if !strings.Contains(rec.Body.String(), "MFP-1") {
 		t.Errorf("expected doc in response, got %s", rec.Body.String())
+	}
+
+	if err := pool.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}
+
+func TestRouter_SharedAndHumanRoutesShareJWKSCache(t *testing.T) {
+	pool := newTestPool(t)
+	jwks := newTestJWKS(t)
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL)
+
+	token := jwks.token(t)
+
+	// Shared route via the human chain.
+	pool.ExpectQuery(`SELECT id FROM users WHERE supabase_id = \$1`).
+		WithArgs(testSupabaseID).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(7))
+	pool.ExpectQuery(`SELECT workspace_id FROM workspace_members WHERE user_id = \$1 AND workspace_id = \$2`).
+		WithArgs(7, 21).
+		WillReturnRows(pgxmock.NewRows([]string{"workspace_id"}).AddRow(21))
+	pool.ExpectQuery(docsListQueryPattern).
+		WithArgs(21, nil, 50, 0).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "display_id", "type", "title", "status", "parent_display_id", "project_id", "created_at"}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/docs", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Workspace-ID", "21")
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on shared route, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// Human-only route with the same token.
+	pool.ExpectQuery(`SELECT id FROM users WHERE supabase_id = \$1`).
+		WithArgs(testSupabaseID).
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(7))
+	pool.ExpectQuery(`SELECT workspace_id FROM workspace_members WHERE user_id = \$1 AND workspace_id = \$2`).
+		WithArgs(7, 21).
+		WillReturnRows(pgxmock.NewRows([]string{"workspace_id"}).AddRow(21))
+	pool.ExpectQuery(`SELECT id FROM projects WHERE workspace_id = \$1 AND slug = \$2`).
+		WithArgs(21, "my-first-project").
+		WillReturnRows(pgxmock.NewRows([]string{"id"}).AddRow(30))
+	pool.ExpectQuery(`SELECT i\.id, i\.display_id, it\.name, i\.title, i\.status, p\.display_id`).
+		WithArgs("", 21, 30).
+		WillReturnRows(pgxmock.NewRows([]string{"id", "display_id", "type_name", "title", "status", "parent_display_id"}))
+
+	req2 := httptest.NewRequest(http.MethodGet, "/api/v1/projects/my-first-project/issues", nil)
+	req2.Header.Set("Authorization", "Bearer "+token)
+	req2.Header.Set("X-Workspace-ID", "21")
+
+	rec2 := httptest.NewRecorder()
+	router.ServeHTTP(rec2, req2)
+
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("expected 200 on human route, got %d: %s", rec2.Code, rec2.Body.String())
+	}
+
+	if hits := jwks.hits.Load(); hits != 1 {
+		t.Errorf("expected a single JWKS fetch shared across routes, got %d", hits)
 	}
 
 	if err := pool.ExpectationsWereMet(); err != nil {
