@@ -19,7 +19,8 @@
     "check-ci": "biome ci",
     "start": "node .output/server/index.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "intent": "node ./node_modules/@tanstack/intent/dist/cli.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.18",
@@ -40,6 +41,7 @@
     "@biomejs/biome": "2.4.5",
     "@tailwindcss/typography": "^0.5.16",
     "@tanstack/devtools-vite": "0.8.5",
+    "@tanstack/intent": "0.5.7",
     "@tanstack/router-cli": "^1.132.0",
     "@testing-library/jest-dom": "7.0.1",
     "@testing-library/react": "16.3.3",
