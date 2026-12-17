@@ -17,12 +17,17 @@ type poolIface interface {
 // Search runs one full-text query across issues and docs and returns the hits
 // ranked by cover density, so terms that appear close together score higher.
 // The query is passed through websearch_to_tsquery, which never raises a syntax
-// error on user input.
+// error on user input. A negative limit is treated as zero and returns no rows;
+// handlers reject it before calling.
 func Search(ctx context.Context, pool poolIface, q string, workspaceID int, authProjectID *int, limit, offset int) ([]SearchResult, error) {
 	query := strings.TrimSpace(q)
 
 	if utf8.RuneCountInString(query) < MinQueryLength {
 		return nil, ErrQueryTooShort
+	}
+
+	if limit < 0 {
+		limit = 0
 	}
 
 	var projectArg any

@@ -65,8 +65,13 @@ func GetDoc(ctx context.Context, pool poolIface, displayID string, workspaceID i
 
 // ListDocs returns the docs visible in the caller's workspace, newest first.
 // authProjectID narrows the result to one project and is already validated by
-// the handler, so a list never reports a scope failure.
+// the handler, so a list never reports a scope failure. A negative limit is
+// treated as zero and returns no rows; handlers reject it before calling.
 func ListDocs(ctx context.Context, pool poolIface, workspaceID int, authProjectID *int, limit, offset int) ([]DocSummary, error) {
+	if limit < 0 {
+		limit = 0
+	}
+
 	var projectArg any
 
 	if authProjectID != nil {
@@ -77,6 +82,7 @@ func ListDocs(ctx context.Context, pool poolIface, workspaceID int, authProjectI
 		SELECT d.id, d.display_id, d.type, d.title, d.status, p.display_id, d.project_id, d.created_at
 		FROM docs d
 		LEFT JOIN docs p ON p.id = d.parent_id
+		     AND p.workspace_id = d.workspace_id
 		     AND ($2::int IS NULL OR p.project_id = $2)
 		WHERE d.workspace_id = $1
 		  AND ($2::int IS NULL OR d.project_id = $2)
@@ -134,6 +140,7 @@ func GetDocJSON(ctx context.Context, pool poolIface, displayID string, workspace
 		       p.display_id, p.project_id
 		FROM docs d
 		LEFT JOIN docs p ON p.id = d.parent_id
+		     AND p.workspace_id = d.workspace_id
 		WHERE d.display_id = $1 AND d.workspace_id = $2
 	`, displayID, workspaceID).Scan(
 		&doc.ID,
