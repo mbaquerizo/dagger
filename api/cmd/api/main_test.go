@@ -288,7 +288,7 @@ func TestRouter_AgentRouteRejectsJWT(t *testing.T) {
 func TestRouter_APIKeyReachesSharedDocsList(t *testing.T) {
 	pool := newTestPool(t)
 	jwks := newTestJWKS(t)
-	router := newRouter(pool, "http://localhost:8080", jwks.server.URL)
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, testAllowedOrigin, newDiscardLogger())
 
 	pool.ExpectQuery(`SELECT id, workspace_id, project_id`).
 		WithArgs(pgxmock.AnyArg()).
@@ -320,7 +320,7 @@ func TestRouter_APIKeyReachesSharedDocsList(t *testing.T) {
 func TestRouter_JWTReachesSharedDocsList(t *testing.T) {
 	pool := newTestPool(t)
 	jwks := newTestJWKS(t)
-	router := newRouter(pool, "http://localhost:8080", jwks.server.URL)
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, testAllowedOrigin, newDiscardLogger())
 
 	pool.ExpectQuery(`SELECT id FROM users WHERE supabase_id = \$1`).
 		WithArgs(testSupabaseID).
@@ -356,7 +356,7 @@ func TestRouter_JWTReachesSharedDocsList(t *testing.T) {
 func TestRouter_SharedAndHumanRoutesShareJWKSCache(t *testing.T) {
 	pool := newTestPool(t)
 	jwks := newTestJWKS(t)
-	router := newRouter(pool, "http://localhost:8080", jwks.server.URL)
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL, testAllowedOrigin, newDiscardLogger())
 
 	token := jwks.token(t)
 
