@@ -120,6 +120,35 @@ func TestRouter_HealthzRequiresNoAuth(t *testing.T) {
 	}
 }
 
+func TestRouter_HealthzSetsRequestID(t *testing.T) {
+	pool := newTestPool(t)
+	jwks := newTestJWKS(t)
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL)
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+
+	if got := rec.Header().Get("X-Request-ID"); got == "" {
+		t.Error("expected X-Request-ID on /healthz response")
+	}
+}
+
+func TestRouter_PropagatesIncomingRequestID(t *testing.T) {
+	pool := newTestPool(t)
+	jwks := newTestJWKS(t)
+	router := newRouter(pool, "http://localhost:8080", jwks.server.URL)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/issues", nil)
+	req.Header.Set("X-Request-ID", "upstream-trace-1")
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	if got := rec.Header().Get("X-Request-ID"); got != "upstream-trace-1" {
+		t.Errorf("expected propagated request ID, got %q", got)
+	}
+}
+
 func TestRouter_JWTReachesListIssuesWithProjectScope(t *testing.T) {
 	pool := newTestPool(t)
 	jwks := newTestJWKS(t)
