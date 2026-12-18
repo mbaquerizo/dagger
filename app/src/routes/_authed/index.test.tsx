@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { describe, expect, it } from 'vitest';
 
-import { Route } from '#/routes/index';
+import { Route } from '#/routes/_authed/index';
 
 describe('placeholder route', () => {
   it('renders the placeholder text', () => {
