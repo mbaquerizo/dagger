@@ -18,7 +18,7 @@ Node 24 (see `.nvmrc` and `engines.node` in `package.json`) and npm 11.
 
 ```sh
 npm install
-cp .env.example .env    # then fill in the three values
+cp .env.example .env    # then fill in the values
 npm run dev
 ```
 
@@ -33,21 +33,62 @@ silently moving to the next one.
 | `VITE_API_URL` | Base URL of the Go API, e.g. `https://api.dagger-ai.com` |
 | `VITE_SUPABASE_URL` | Supabase project URL, used for auth |
 | `VITE_SUPABASE_ANON_KEY` | Supabase anon key, used for auth |
+| `SUPABASE_URL` | Server-only Supabase project URL for `/auth/callback` |
+| `SUPABASE_ANON_KEY` | Server-only Supabase anon key for `/auth/callback` |
 
-**These are inlined at build time, not read at runtime.** Vite replaces every
-`import.meta.env.VITE_*` reference with a string literal during `npm run build`,
-so the values must be present when the build runs — not only when the dev server
-starts. Changing them requires a rebuild.
+**The `VITE_*` values are inlined at build time, not read at runtime.** Vite
+replaces every `import.meta.env.VITE_*` reference with a string literal during
+`npm run build`, so the values must be present when the build runs — not only
+when the dev server starts. Changing them requires a rebuild.
 
 Because they are inlined, they are also **public**: anyone can read them in the
 client JavaScript. `VITE_SUPABASE_ANON_KEY` is designed for that and is protected
 by row-level security. Never put a service-role key, or any other secret, in a
 `VITE_*` variable.
 
-`src/lib/config.ts` validates all three when it is imported, throwing a message
-naming whatever is missing or blank. Nothing imports it yet: the auth work that
-consumes these values is what will pull it into the bundle. Until then the
-validation only runs in its own tests.
+`SUPABASE_URL` and `SUPABASE_ANON_KEY` are read on the server per request by the
+`/auth/callback` handler, falling back to the `VITE_*` values when unset. They
+hold the same public project URL and anon key — never a service-role key.
+
+`src/lib/config.ts` validates the three `VITE_*` values when it is imported,
+throwing a message naming whatever is missing or blank.
+
+## Authentication
+
+Supabase Auth is wired through `@supabase/ssr` with cookie storage (no
+localStorage) and PKCE. `useAuth()` (`src/lib/auth/auth-provider.tsx`) exposes
+`user`, `session`, `status` and `signOut()`. Every call to the Go API goes
+through `apiFetch`, which attaches the access token, refreshes once on `401`
+and retries once, validates responses with zod, and is the only module that
+calls `fetch` for API traffic. `/` and future protected routes sit under the
+`_authed` pathless layout, whose guard redirects unauthenticated visitors to
+`/login?returnTo=<path>`.
+
+### Supabase and GitHub configuration
+
+In the Supabase dashboard, set the Auth **Site URL** and add these **Redirect
+URLs**:
+
+- `<origin>/auth/callback` — GitHub OAuth and email verification return path
+- `<origin>/reset-password` — password recovery link target
+
+In the GitHub OAuth app (Settings → Developer settings → OAuth Apps), set the
+**Authorization callback URL** to
+`https://<project-ref>.supabase.co/auth/v1/callback`, and enable GitHub as a
+provider in Supabase Auth.
+
+The password-reset flow assumes the recovery email link returns a PKCE `?code=`
+to `/reset-password`. If the project uses a custom email template that returns
+`token_hash`/`type=recovery` instead, that flow needs updating.
+
+### Content Security Policy
+
+`src/start.ts` sets a `Content-Security-Policy` header on app responses from
+`buildCsp()` in `src/lib/security/csp.ts`: `connect-src` allowlists the Go API
+and Supabase origins, `form-action 'none'`, `base-uri 'none'`,
+`frame-ancestors 'none'` and `object-src 'none'`. Forms in the app call
+`preventDefault()` and are never submitted natively. `require-trusted-types-for`
+is deliberately deferred to a follow-up ticket.
 
 ## Scripts
 
@@ -104,7 +145,9 @@ the two in sync if you move to a new major.
 
 Set the three `VITE_*` variables in the Railway service's build variables. They
 are baked into the bundle at build time, so a runtime-only variable will not
-reach the client.
+reach the client. Also set `SUPABASE_URL` and `SUPABASE_ANON_KEY` as runtime
+variables for the `/auth/callback` handler (they fall back to the `VITE_*`
+values at build time when unset).
 
 ## CI
 

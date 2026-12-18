@@ -1,0 +1,24 @@
+import { createBrowserClient } from '@supabase/ssr';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { config } from '#/lib/config';
+
+let browserClient: SupabaseClient | undefined;
+
+export function getSupabaseBrowserClient(): SupabaseClient {
+  if (typeof window === 'undefined') {
+    throw new Error('Supabase browser client requires a window');
+  }
+
+  if (!browserClient) {
+    browserClient = createBrowserClient(
+      config.supabaseUrl,
+      config.supabaseAnonKey,
+    );
+  }
+
+  return browserClient;
+}
+
+export function resetSupabaseBrowserClient(): void {
+  browserClient = undefined;
+}

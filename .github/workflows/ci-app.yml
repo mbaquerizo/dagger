@@ -19,6 +19,8 @@ jobs:
       VITE_API_URL: https://api.example.invalid
       VITE_SUPABASE_URL: https://example.supabase.invalid
       VITE_SUPABASE_ANON_KEY: placeholder
+      SUPABASE_URL: https://example.supabase.invalid
+      SUPABASE_ANON_KEY: placeholder
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
