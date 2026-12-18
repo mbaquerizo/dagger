@@ -14,13 +14,12 @@ type poolIface interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
-// Search runs one full-text query across issues and docs and returns the hits
-// ranked by cover density, so terms that appear close together score higher.
-// The query is passed through websearch_to_tsquery, which never raises a syntax
-// error on user input. A negative limit is treated as zero and returns no rows;
-// handlers reject it before calling.
-func Search(ctx context.Context, pool poolIface, q string, workspaceID int, authProjectID *int, limit, offset int) ([]SearchResult, error) {
-	query := strings.TrimSpace(q)
+// Search runs one full-text query across issues and docs, ranked by cover
+// density so terms that appear close together score higher.
+// websearch_to_tsquery never raises a syntax error on user input. Handlers
+// reject negative limits; a negative limit here returns no rows.
+func Search(ctx context.Context, pool poolIface, rawQuery string, workspaceID int, authProjectID *int, limit, offset int) ([]SearchResult, error) {
+	query := strings.TrimSpace(rawQuery)
 
 	if utf8.RuneCountInString(query) < MinQueryLength {
 		return nil, ErrQueryTooShort

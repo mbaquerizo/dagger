@@ -118,8 +118,8 @@ func NewUpdateDocHandler(pool poolIface) http.HandlerFunc {
 	}
 }
 
-// NewListDocsHandler serves GET /api/v1/docs. Both agents and humans reach it,
-// so the response is JSON summaries rather than the agent markdown view.
+// NewListDocsHandler serves GET /api/v1/docs as JSON summaries for both
+// agents and humans.
 func NewListDocsHandler(pool poolIface) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		workspaceID, ok := auth.WorkspaceIDFromContext(r.Context())
@@ -161,8 +161,8 @@ func NewListDocsHandler(pool poolIface) http.HandlerFunc {
 	}
 }
 
-// NewGetDocJSONHandler serves GET /api/v1/docs/{displayId} as JSON. The agent
-// markdown endpoint stays at /api/v1/agent/docs/{displayId}.
+// NewGetDocJSONHandler serves GET /api/v1/docs/{displayId} as JSON; the agent
+// markdown view stays at /api/v1/agent/docs/{displayId}.
 func NewGetDocJSONHandler(pool poolIface) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		workspaceID, ok := auth.WorkspaceIDFromContext(r.Context())
@@ -214,8 +214,7 @@ func NewGetDocJSONHandler(pool poolIface) http.HandlerFunc {
 	}
 }
 
-// authProjectID returns the project already in context, if any. A project-scoped
-// API key sets it; a human request does not.
+// authProjectID returns the project the credential pins, or nil.
 func authProjectID(r *http.Request) *int {
 	projectID, ok := auth.ProjectIDFromContext(r.Context())
 

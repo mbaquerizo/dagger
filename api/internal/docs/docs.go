@@ -63,10 +63,9 @@ func GetDoc(ctx context.Context, pool poolIface, displayID string, workspaceID i
 	return &doc, nil
 }
 
-// ListDocs returns the docs visible in the caller's workspace, newest first.
-// authProjectID narrows the result to one project and is already validated by
-// the handler, so a list never reports a scope failure. A negative limit is
-// treated as zero and returns no rows; handlers reject it before calling.
+// ListDocs returns the docs in the workspace, newest first, optionally
+// narrowed to authProjectID. Handlers validate the scope and limit; a negative
+// limit is defensive and yields no rows.
 func ListDocs(ctx context.Context, pool poolIface, workspaceID int, authProjectID *int, limit, offset int) ([]DocSummary, error) {
 	if limit < 0 {
 		limit = 0
@@ -126,9 +125,8 @@ func ListDocs(ctx context.Context, pool poolIface, workspaceID int, authProjectI
 	return docSummaries, nil
 }
 
-// GetDocJSON returns a doc as a struct rather than the agent-facing markdown.
-// A display id from another workspace is reported as ErrDocNotFound so the
-// endpoint never discloses that the id exists elsewhere.
+// GetDocJSON returns the JSON view of a doc for the web app, unlike the
+// markdown GetDoc. A doc from another workspace reports ErrDocNotFound.
 func GetDocJSON(ctx context.Context, pool poolIface, displayID string, workspaceID int, authProjectID *int) (*Doc, error) {
 	var doc Doc
 	var parentDisplayID *string

@@ -283,10 +283,9 @@ func GetIssueContext(ctx context.Context, pool poolIface, displayID string, work
 	}, nil
 }
 
-// GetIssueJSON returns a single issue as a struct rather than the
-// agent-facing markdown. The issue type comes from the issue_types join because
-// 003_seed_issue_types.sql dropped issues.type. A display id from another
-// workspace is reported as ErrIssueNotFound, never as a scope failure.
+// GetIssueJSON returns the JSON view of an issue for the web app, unlike the
+// markdown GetIssue. The type comes from issue_types because 003 dropped
+// issues.type; a foreign-workspace id reports ErrIssueNotFound.
 func GetIssueJSON(ctx context.Context, pool poolIface, displayID string, workspaceID int, authProjectID *int) (*Issue, error) {
 	var issue Issue
 

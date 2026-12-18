@@ -2,8 +2,7 @@ package search
 
 import "errors"
 
-// MinQueryLength is the shortest accepted query, measured in runes so a single
-// multi-byte character counts as one.
+// MinQueryLength is measured in runes so one multi-byte character counts as one.
 const MinQueryLength = 2
 
 var ErrQueryTooShort = errors.New("search query must be at least 2 characters")
