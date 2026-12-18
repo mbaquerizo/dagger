@@ -5,13 +5,10 @@ import (
 	"strings"
 )
 
-// RequireAPIKeyOrUser authenticates a request with either credential type: a
-// dgr_ API key for agents, or a Supabase JWT plus workspace resolution for
-// humans. Callers pass the same middleware instances the human-only groups
-// use, so the server keeps a single JWKS cache. Routes that both may read must
-// be registered once with this middleware: chi shares one routing tree across
-// groups and silently overwrites a duplicate method+pattern, so the same path
-// cannot live in two groups.
+// RequireAPIKeyOrUser dispatches each request to the API key chain when the
+// bearer token has KeyPrefix, otherwise to the JWT and user chain. Share the
+// middleware instances across groups so the server keeps one JWKS cache, and
+// register each shared route once: chi silently overwrites duplicate routes.
 func RequireAPIKeyOrUser(
 	apiKeyMiddleware func(http.Handler) http.Handler,
 	jwtMiddleware func(http.Handler) http.Handler,

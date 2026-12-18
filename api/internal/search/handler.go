@@ -10,9 +10,8 @@ import (
 	"github.com/mbaquerizo/dagger/internal/httpapi"
 )
 
-// NewSearchHandler serves GET /api/v1/search?q=... The query is validated
-// before any database access so a missing or too-short query never resolves a
-// project or runs a search.
+// NewSearchHandler serves GET /api/v1/search?q=... Validation happens before
+// any database access so a bad query never resolves a project.
 func NewSearchHandler(pool poolIface) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		workspaceID, ok := auth.WorkspaceIDFromContext(r.Context())
@@ -66,8 +65,7 @@ func NewSearchHandler(pool poolIface) http.HandlerFunc {
 	}
 }
 
-// authProjectID returns the project already in context, if any. A project-scoped
-// API key sets it; a human request does not.
+// authProjectID returns the project the credential pins, or nil.
 func authProjectID(r *http.Request) *int {
 	projectID, ok := auth.ProjectIDFromContext(r.Context())
 

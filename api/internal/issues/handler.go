@@ -254,8 +254,8 @@ func NewUpdateIssueHandler(pool poolIface) http.HandlerFunc {
 	}
 }
 
-// NewGetIssueJSONHandler serves GET /api/v1/issues/{displayId} as JSON. The
-// agent markdown endpoint stays at /api/v1/agent/issues/{displayId}.
+// NewGetIssueJSONHandler serves GET /api/v1/issues/{displayId} as JSON; the
+// agent markdown view stays at /api/v1/agent/issues/{displayId}.
 func NewGetIssueJSONHandler(pool poolIface) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		workspaceID, ok := auth.WorkspaceIDFromContext(r.Context())
@@ -307,8 +307,7 @@ func NewGetIssueJSONHandler(pool poolIface) http.HandlerFunc {
 	}
 }
 
-// authProjectID returns the project already in context, if any. A project-scoped
-// API key sets it; a human request does not.
+// authProjectID returns the project the credential pins, or nil.
 func authProjectID(r *http.Request) *int {
 	projectID, ok := auth.ProjectIDFromContext(r.Context())
 

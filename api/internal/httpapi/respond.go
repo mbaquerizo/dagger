@@ -6,8 +6,8 @@ import (
 	"net/http"
 )
 
-// WriteJSON writes payload as a JSON response. Callers pass a non-nil slice for
-// list endpoints so an empty result serialises as [] rather than null.
+// WriteJSON writes payload as JSON. List callers pass a non-nil slice so an
+// empty result serialises as [] rather than null.
 func WriteJSON(w http.ResponseWriter, status int, payload any) {
 	body, err := json.Marshal(payload)
 
@@ -29,8 +29,7 @@ func WriteError(w http.ResponseWriter, status int, code string) {
 	WriteJSON(w, status, map[string]string{"error": code})
 }
 
-// WriteParamError maps a ParsePagination, ParseProjectID or ResolveProjectScope
-// error to its response. Callers invoke it only when err is non-nil.
+// WriteParamError maps a parameter or scope error to its JSON response.
 func WriteParamError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrInvalidLimit):

@@ -29,9 +29,7 @@ type Doc struct {
 	CreatedAt       time.Time  `json:"createdAt"`
 }
 
-// DocSummary is the list projection for GET /api/v1/docs. CreatedAt is only
-// populated by the list and JSON detail queries; the markdown path leaves it
-// zero and never serialises it.
+// DocSummary is the list projection for GET /api/v1/docs.
 type DocSummary struct {
 	ID              int       `json:"id"`
 	DisplayID       string    `json:"displayId"`
