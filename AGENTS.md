@@ -76,6 +76,12 @@ npm run build          # static output in dist/
 - `LOG_LEVEL` sets the structured JSON log level (`debug`, `info`, `warn`,
   `error`; default `info`; invalid values fall back to `info`). Each request is
   logged once through `httpx.Logging` after the response is written.
+- `ALLOWED_ORIGIN` is the single exact browser origin allowed by
+  `httpx.CORS` (e.g. `https://app.dagger-ai.com`; local app
+  `http://localhost:3000`). No wildcard, no credentials. `/healthz` is exempt.
+  Requests without an `Origin` header pass through; requests with any other
+  origin get 403. Empty (the default) disables browser cross-origin access
+  without failing startup.
 - Migrations live in `db/migrations`, run in filename order, and are recorded in
   `schema_migrations`. Never edit an applied migration; add a new numbered file.
 - Reference data (relations, issue types) is seeded via migrations and mirrored
