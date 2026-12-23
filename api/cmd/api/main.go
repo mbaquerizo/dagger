@@ -18,6 +18,7 @@ import (
 	"github.com/mbaquerizo/dagger/internal/issues"
 	"github.com/mbaquerizo/dagger/internal/mcp"
 	"github.com/mbaquerizo/dagger/internal/publish"
+	"github.com/mbaquerizo/dagger/internal/search"
 	"github.com/mbaquerizo/dagger/internal/session"
 )
 
@@ -83,10 +84,16 @@ func newRouter(pool routerPool, baseURL, supabaseURL, allowedOrigin string, logg
 		w.Write([]byte("OK"))
 	})
 
+	// Credential middlewares are built once and shared by the agent, human and
+	// shared groups so the server keeps a single JWKS cache.
+	apiKeyMiddleware := auth.NewMiddleware(pool)
+	jwtMiddleware := auth.NewJWTMiddleware(supabaseURL)
+	requireUserMiddleware := auth.NewRequireUser(pool)
+
 	// Agent routes: dgr_* API keys. Workspace-scoped, or project-scoped when
 	// the key is project-scoped. No user in context.
 	r.Group(func(r chi.Router) {
-		r.Use(auth.NewMiddleware(pool))
+		r.Use(apiKeyMiddleware)
 
 		r.Post("/api/v1/publish", publish.NewHandler(pool, baseURL))
 
@@ -107,12 +114,23 @@ func newRouter(pool routerPool, baseURL, supabaseURL, allowedOrigin string, logg
 		r.Post("/api/v1/issues/relations", issues.NewAddIssueRelationHandler(pool))
 	})
 
-	jwtMiddleware := auth.NewJWTMiddleware(supabaseURL)
+	// Read routes shared by agents and humans: an API key OR (JWT + user
+	// resolution), using the same middleware instances as the agent and human
+	// groups. Each path is registered exactly once: chi shares one routing tree
+	// across groups and silently overwrites a duplicate method+pattern.
+	r.Group(func(r chi.Router) {
+		r.Use(auth.RequireAPIKeyOrUser(apiKeyMiddleware, jwtMiddleware, requireUserMiddleware))
+
+		r.Get("/api/v1/docs", docs.NewListDocsHandler(pool))
+		r.Get("/api/v1/docs/{displayId}", docs.NewGetDocJSONHandler(pool))
+		r.Get("/api/v1/issues/{displayId}", issues.NewGetIssueJSONHandler(pool))
+		r.Get("/api/v1/search", search.NewSearchHandler(pool))
+	})
 
 	// Human workspace routes: Supabase JWT, workspace in context, no project.
 	r.Group(func(r chi.Router) {
 		r.Use(jwtMiddleware)
-		r.Use(auth.NewRequireUser(pool))
+		r.Use(requireUserMiddleware)
 
 		r.Get("/api/v1/me", session.NewMeHandler(pool))
 

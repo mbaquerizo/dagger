@@ -283,6 +283,46 @@ func GetIssueContext(ctx context.Context, pool poolIface, displayID string, work
 	}, nil
 }
 
+// GetIssueJSON returns the JSON view of an issue for the web app, unlike the
+// markdown GetIssue. The type comes from issue_types because 003 dropped
+// issues.type; a foreign-workspace id reports ErrIssueNotFound.
+func GetIssueJSON(ctx context.Context, pool poolIface, displayID string, workspaceID int, authProjectID *int) (*Issue, error) {
+	var issue Issue
+
+	err := pool.QueryRow(ctx, `
+		SELECT i.id, i.display_id, it.name, i.title, i.body, i.status,
+		       i.parent_id, i.project_id, i.workspace_id, i.created_at
+		FROM issues i
+		JOIN issue_types it ON it.id = i.issue_type_id
+		WHERE i.display_id = $1 AND i.workspace_id = $2
+	`, displayID, workspaceID).Scan(
+		&issue.ID,
+		&issue.DisplayID,
+		&issue.TypeName,
+		&issue.Title,
+		&issue.Body,
+		&issue.Status,
+		&issue.ParentID,
+		&issue.ProjectID,
+		&issue.WorkspaceID,
+		&issue.CreatedAt,
+	)
+
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrIssueNotFound
+		}
+
+		return nil, fmt.Errorf("querying for issue: %w", err)
+	}
+
+	if authProjectID != nil && *authProjectID != issue.ProjectID {
+		return nil, ErrProjectIDMismatch
+	}
+
+	return &issue, nil
+}
+
 func ListIssues(ctx context.Context, pool poolIface, status string, workspaceID int, authProjectID *int) ([]IssueSummary, error) {
 	var rows pgx.Rows
 	var err error
