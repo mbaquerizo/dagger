@@ -36,13 +36,23 @@ export interface ServerCookieAdapter {
   ) => Promise<void>;
 }
 
-function loginErrorLocation(origin: string, error: string): string {
+function loginErrorLocation(
+  origin: string,
+  error: string,
+  returnTo: string,
+): string {
+  const params = new URLSearchParams({ error });
+
+  if (returnTo !== '/') {
+    params.set('returnTo', returnTo);
+  }
+
   try {
     const url = new URL('/login', origin || 'http://localhost');
-    url.searchParams.set('error', error);
+    url.search = params.toString();
     return `${url.pathname}${url.search}`;
   } catch {
-    return `/login?error=${encodeURIComponent(error)}`;
+    return `/login?${params.toString()}`;
   }
 }
 
@@ -52,10 +62,12 @@ export async function completeOAuthCallback({
   origin,
   client,
 }: CompleteOAuthCallbackOptions): Promise<OAuthCallbackResult> {
+  const destination = safeReturnTo(returnTo, '/');
+
   if (!code) {
     return {
       status: 303,
-      location: loginErrorLocation(origin, 'missing_code'),
+      location: loginErrorLocation(origin, 'missing_code', destination),
     };
   }
 
@@ -65,17 +77,17 @@ export async function completeOAuthCallback({
     if (error) {
       return {
         status: 303,
-        location: loginErrorLocation(origin, 'exchange_failed'),
+        location: loginErrorLocation(origin, 'exchange_failed', destination),
       };
     }
   } catch {
     return {
       status: 303,
-      location: loginErrorLocation(origin, 'exchange_failed'),
+      location: loginErrorLocation(origin, 'exchange_failed', destination),
     };
   }
 
-  return { status: 303, location: safeReturnTo(returnTo, '/') };
+  return { status: 303, location: destination };
 }
 
 export function createServerCookieAdapter({

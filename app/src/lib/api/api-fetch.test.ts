@@ -302,4 +302,33 @@ describe('apiFetch', () => {
       code: 'network_error',
     });
   });
+
+  it('rethrows AbortError rejections instead of mapping to network_error', async () => {
+    const abortError = Object.assign(new Error('The operation was aborted.'), {
+      name: 'AbortError',
+    });
+    fetchMock.mockRejectedValue(abortError);
+
+    const result = await apiFetch('/api/v1/me', {
+      schema: sessionEnvelopeSchema,
+    }).catch((caught) => caught);
+
+    expect(result).toBe(abortError);
+    expect(isApiError(result)).toBe(false);
+  });
+
+  it('rethrows rejections when the request signal is aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const abortError = new Error('request aborted');
+    fetchMock.mockRejectedValue(abortError);
+
+    const result = await apiFetch('/api/v1/me', {
+      schema: sessionEnvelopeSchema,
+      signal: controller.signal,
+    }).catch((caught) => caught);
+
+    expect(result).toBe(abortError);
+    expect(isApiError(result)).toBe(false);
+  });
 });

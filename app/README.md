@@ -96,9 +96,12 @@ to `/reset-password`. If the project uses a custom email template that returns
 `src/start.ts` sets a `Content-Security-Policy` header on app responses from
 `buildCsp()` in `src/lib/security/csp.ts`: `connect-src` allowlists the Go API
 and Supabase origins, `form-action 'none'`, `base-uri 'none'`,
-`frame-ancestors 'none'` and `object-src 'none'`. Forms in the app call
-`preventDefault()` and are never submitted natively. `require-trusted-types-for`
-is deliberately deferred to a follow-up ticket.
+`frame-ancestors 'none'` and `object-src 'none'`. In production, the middleware
+generates a per-request nonce for `script-src` and passes it through the request
+context to `router.options.ssr.nonce` so TanStack Start's inline hydration
+scripts carry the matching nonce. Forms in the app call `preventDefault()` and
+are never submitted natively. `require-trusted-types-for` is deliberately
+deferred to a follow-up ticket.
 
 ## Scripts
 

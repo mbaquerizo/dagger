@@ -60,6 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const client = getSupabaseBrowserClient();
     let mounted = true;
+    let activeUserId: string | null = null;
 
     setAuthFailureHandler((returnTo) => {
       queryClient.clear();
@@ -70,6 +71,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!mounted) {
         return;
       }
+
+      const nextUserId = session?.user.id ?? null;
+
+      if (activeUserId !== null && activeUserId !== nextUserId) {
+        queryClient.clear();
+      }
+
+      activeUserId = nextUserId;
 
       if (session) {
         setState({
@@ -123,6 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
 
           if (data.session) {
+            activeUserId = data.session.user.id;
             return {
               user: data.session.user,
               session: data.session,

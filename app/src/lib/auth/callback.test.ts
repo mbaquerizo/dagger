@@ -40,7 +40,9 @@ describe('completeOAuthCallback', () => {
     });
 
     expect(result.status).toBe(303);
-    expect(result.location).toBe('/login?error=missing_code');
+    expect(result.location).toBe(
+      '/login?error=missing_code&returnTo=%2Fprojects%2Facme',
+    );
     expect(client.auth.exchangeCodeForSession).not.toHaveBeenCalled();
   });
 
@@ -57,7 +59,9 @@ describe('completeOAuthCallback', () => {
     });
 
     expect(result.status).toBe(303);
-    expect(result.location).toBe('/login?error=exchange_failed');
+    expect(result.location).toBe(
+      '/login?error=exchange_failed&returnTo=%2Fprojects%2Facme',
+    );
   });
 
   it('redirects to login when exchange throws', async () => {
@@ -74,8 +78,30 @@ describe('completeOAuthCallback', () => {
 
     expect(result).toEqual({
       status: 303,
-      location: '/login?error=exchange_failed',
+      location: '/login?error=exchange_failed&returnTo=%2Fprojects%2Facme',
     });
+  });
+
+  it('drops a missing or unsafe returnTo on error redirects', async () => {
+    const client = fakeClient(async () => ({
+      error: { message: 'bad code' },
+    }));
+
+    const rootResult = await completeOAuthCallback({
+      code: 'auth-code',
+      returnTo: '/',
+      origin: 'https://app.example.com',
+      client,
+    });
+    const unsafeResult = await completeOAuthCallback({
+      code: 'auth-code',
+      returnTo: 'https://evil.example/steal',
+      origin: 'https://app.example.com',
+      client,
+    });
+
+    expect(rootResult.location).toBe('/login?error=exchange_failed');
+    expect(unsafeResult.location).toBe('/login?error=exchange_failed');
   });
 
   it.each([

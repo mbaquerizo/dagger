@@ -33,6 +33,14 @@ describe('buildCsp', () => {
     );
   });
 
+  it('allows the per-request nonce on script-src in production', () => {
+    const map = directives(
+      buildCsp({ ...BASE_OPTIONS, dev: false, nonce: 'request-nonce-123' }),
+    );
+
+    expect(map['script-src']).toBe("'self' 'nonce-request-nonce-123'");
+  });
+
   it('does not allow eval, unsafe-inline scripts or websockets in production', () => {
     const policy = buildCsp({ ...BASE_OPTIONS, dev: false });
     const map = directives(policy);

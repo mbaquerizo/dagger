@@ -84,6 +84,15 @@ function requestUrl(path: string): string {
   return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
+function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    error.name === 'AbortError'
+  );
+}
+
 async function sendRequest<T>(
   url: string,
   accessToken: string,
@@ -117,6 +126,10 @@ async function sendRequest<T>(
   try {
     return await fetch(url, init);
   } catch (error) {
+    if (options.signal?.aborted || isAbortError(error)) {
+      throw error;
+    }
+
     throw new ApiError({
       status: 0,
       code: 'network_error',

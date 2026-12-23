@@ -2,15 +2,18 @@ import { createMiddleware, createStart } from '@tanstack/react-start';
 import { config } from '#/lib/config';
 import { buildCsp } from '#/lib/security/csp';
 
-const contentSecurityPolicy = buildCsp({
-  apiUrl: config.apiUrl,
-  supabaseUrl: config.supabaseUrl,
-  dev: import.meta.env.DEV,
-});
+const dev = import.meta.env.DEV;
 
 const securityHeaders = createMiddleware().server(async ({ next }) => {
-  const result = await next();
+  const nonce = crypto.randomUUID();
+  const result = await next({ context: { nonce } });
   const response = result.response;
+  const contentSecurityPolicy = buildCsp({
+    apiUrl: config.apiUrl,
+    supabaseUrl: config.supabaseUrl,
+    dev,
+    nonce: dev ? undefined : nonce,
+  });
 
   try {
     response.headers.set('Content-Security-Policy', contentSecurityPolicy);
