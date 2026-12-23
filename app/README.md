@@ -64,13 +64,23 @@ calls `fetch` for API traffic. `/` and future protected routes sit under the
 `_authed` pathless layout, whose guard redirects unauthenticated visitors to
 `/login?returnTo=<path>`.
 
+The browser client disables Supabase's automatic URL session detection
+(`detectSessionInUrl: false`). `/auth/callback` and `/reset-password` exchange
+single-use PKCE codes explicitly; auto-detection would consume a recovery code
+before the reset page's own exchange ran.
+
+For local development, point `VITE_API_URL` at the local Go API
+(`http://localhost:8080`) and set `ALLOWED_ORIGIN=http://localhost:3000` in
+`api/.env` so the browser's cross-origin API calls pass CORS.
+
 ### Supabase and GitHub configuration
 
 In the Supabase dashboard, set the Auth **Site URL** and add these **Redirect
 URLs**:
 
-- `<origin>/auth/callback` — GitHub OAuth and email verification return path
+- `<origin>/auth/callback` — GitHub OAuth return path
 - `<origin>/reset-password` — password recovery link target
+- `<origin>/login` — email verification return path (`?verified=1`)
 
 In the GitHub OAuth app (Settings → Developer settings → OAuth Apps), set the
 **Authorization callback URL** to

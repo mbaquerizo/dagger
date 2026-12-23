@@ -13,6 +13,13 @@ export function getSupabaseBrowserClient(): SupabaseClient {
     browserClient = createBrowserClient(
       config.supabaseUrl,
       config.supabaseAnonKey,
+      {
+        auth: {
+          // Callback routes exchange single-use PKCE codes explicitly; URL
+          // auto-detection would consume the recovery code before they run.
+          detectSessionInUrl: false,
+        },
+      },
     );
   }
 
