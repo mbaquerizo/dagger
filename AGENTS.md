@@ -50,6 +50,15 @@ npm run check          # astro check
 npm run build          # static output in dist/
 ```
 
+## Code style
+
+- Prefer descriptive, self-documenting names; write fewer comments. Let names
+  and structure carry the intent.
+- Comment only non-obvious *why*: trade-offs, workarounds, invariants. Never
+  restate *what* the code does.
+- Prefer industry-standard, well-maintained libraries over hand-rolling:
+  stdlib `log/slog`, `go-chi/cors`, `google/uuid`.
+
 ## API notes
 
 - `DB_URL`, `BASE_URL` and `SUPABASE_URL` are required; the process exits
@@ -86,8 +95,18 @@ npm run build          # static output in dist/
   `src/routeTree.gen.ts` and `src/styles.css`. Tailwind 4 config lives in
   `src/styles.css`.
 - Intent skills are required before substantial app edits: from `app/`, run
-  `npm exec --no -- intent list`, then `npm exec --no -- intent load <package>#<skill>`
-  if one matches. See `app/AGENTS.md`.
+  `npm run intent -- list`, then `npm run intent -- load <package>#<skill>` if
+  one matches. Use the npm script: `npm exec --no -- intent` is shadowed by the
+  `@tanstack/devtools` bin shim. See `app/AGENTS.md`.
+
+## Skills and workflow
+
+- Starting a ticket: `start-work` (worktree + planning).
+- Finishing a branch: `finish-work` (PR + ticket status).
+- Commits: `commit` (gitmoji, one purpose per commit).
+- Stacked PRs: `gh-stack`.
+- Vendored skills live in `.agents/skills/` and are tracked in
+  `skills-lock.json`; installed skills live in `~/.agents/skills/`.
 
 ## Deployment and CI
 
